@@ -32,6 +32,7 @@ type ThreadCommand =
   | CommandOf<"thread.archive">
   | CommandOf<"thread.unarchive">
   | CommandOf<"thread.delete">
+  | CommandOf<"thread.board.set">
   | CommandOf<"thread.triage">
   | CommandOf<"thread.limited">
   | CommandOf<"thread.limit-policy">
@@ -89,6 +90,13 @@ export function decideThread(model: ReadModel, command: ThreadCommand, ctx: Deci
 
     case "thread.update":
       return decideUpdate(model, command, ctx);
+
+    case "thread.board.set": {
+      const thread = model.threads[command.threadId];
+      if (!thread) return fail("not-found", `unknown thread ${command.threadId}`);
+      if (isArchived(thread)) return fail("conflict", `thread ${thread.id} is archived`);
+      return ok({ type: "thread.board.changed", threadId: thread.id, column: command.column, at: ctx.now });
+    }
 
     case "thread.triage": {
       const thread = model.threads[command.threadId];

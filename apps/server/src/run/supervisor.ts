@@ -246,6 +246,7 @@ export class RunSupervisor {
     return structuredClone(run.session);
   }
 
+  /** Detached snapshot for readers, including project port attribution. */
   get(projectId: string): RunSession | undefined {
     const run = this.#runs.get(projectId);
     return run === undefined ? undefined : structuredClone(run.session);

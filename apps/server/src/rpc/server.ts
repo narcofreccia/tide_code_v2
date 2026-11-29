@@ -43,6 +43,7 @@ import { ClientTokenStore } from "./clientTokens.ts";
 import { createHttpHandler } from "./http.ts";
 import { ALLOWED_HOSTS_ENV, createHostPolicy, hostRefusal, parseAllowedHosts, relayOriginOf } from "./hostOrigin.ts";
 import { PairingCodes, safeEqual } from "./pairing.ts";
+import { registerPortHandlers } from "./ports.ts";
 import { registerRunStackHandlers } from "./runStack.ts";
 import { registerVcsHandlers } from "./vcs.ts";
 import { createWorkspaceServices, registerWorkspaceHandlers, type WorkspaceServices } from "./workspace.ts";
@@ -238,6 +239,7 @@ export async function startServer(deps: ServerDeps): Promise<ServerHandle> {
   registerWorkspaceHandlers(router, workspace);
   const runProfileDeps = { engine, registry, settings, tideHome: config.tideHome };
   const runStack = registerRunStackHandlers(router, { engine, workspace, profilesFor: (projectId, rootPath) => loadProjectRepos(runProfileDeps, projectId, rootPath) });
+  registerPortHandlers(router, { engine, ports: workspace.ports, ptys: workspace.ptys, supervisor: runStack });
   registerProjectIconHandlers(router, { engine });
   registerRunProfileHandlers(router, runProfileDeps);
   // no-worktree threads write attachments into the project root; drop upload dirs older than 30 days

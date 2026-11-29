@@ -162,3 +162,4 @@ export {
   type QuotaStatus,
   type QuotaView,
 } from "./quotaSelectors.ts";
+export { BOARD_COLUMNS, isBoardPinned, deriveBoardColumn, selectBoardColumns } from "./boardSelectors.ts";

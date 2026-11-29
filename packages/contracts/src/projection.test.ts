@@ -529,3 +529,44 @@ describe("projection — in-place boot replay parity & purity", () => {
     expect(next.messages["a1"]?.text).toBe("hi!");
   });
 });
+
+describe("board column projection", () => {
+  const initial = applyRecord(emptyReadModel(), rec(1, {
+    type: "thread.created",
+    thread: {
+      id: "t", projectId: "p", title: "Board", provider: "claude", mode: "approval-required",
+      interaction: "default", status: "idle", createdAt: 1, updatedAt: 1,
+    },
+  }));
+  const pinned = applyRecord(initial, rec(2, {
+    type: "thread.board.changed", threadId: "t", column: "review", at: 2,
+  }));
+  const requested: EventRecord["event"] = {
+    type: "turn.requested",
+    turn: { id: "u", threadId: "t", status: "requested", requestedAt: 3 },
+    userMessage: { id: "m", threadId: "t", turnId: "u", role: "user", text: "go", createdAt: 3 },
+  };
+
+  it("sets and clears the manual column", () => {
+    expect(pinned.threads.t).toMatchObject({ boardColumn: "review", updatedAt: 2 });
+    expect(initial.threads.t).not.toHaveProperty("boardColumn");
+    const cleared = applyRecord(pinned, rec(3, { type: "thread.board.changed", threadId: "t", column: null, at: 3 }));
+    expect(cleared.threads.t).not.toHaveProperty("boardColumn");
+    expect(cleared.threads.t?.updatedAt).toBe(3);
+  });
+
+  const clears: EventRecord["event"][] = [
+    requested,
+    { type: "merge.completed", threadId: "t", strategy: "merge", at: 3 },
+    { type: "pr.updated", threadId: "t", pr: { url: "https://example.test/pr/1", number: 1, state: "merged", updatedAt: 3 } },
+    { type: "thread.settled", threadId: "t", reason: "user", at: 3 },
+  ];
+  it.each(clears)("clears the pin on $type", (event) => {
+    expect(applyRecord(pinned, rec(3, event)).threads.t).not.toHaveProperty("boardColumn");
+  });
+
+  it("keeps the pin when a turn is queued", () => {
+    const queued = { ...requested, turn: { ...requested.turn, status: "queued" as const } };
+    expect(applyRecord(pinned, rec(3, queued)).threads.t?.boardColumn).toBe("review");
+  });
+});
