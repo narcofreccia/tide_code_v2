@@ -13,6 +13,10 @@ import { ConnectionDot } from "../ui/ConnectionDot.tsx";
 import { PrBadge } from "../ui/VcsBadges.tsx";
 import { useSelectedDiffStats, useVcsStatus } from "../../state/vcs.ts";
 import { useWorkbench } from "../../state/workbench.ts";
+import { useThreadPorts } from "../../state/ports.ts";
+import { openPortInPreview } from "../../lib/portActions.ts";
+import { runSummary } from "@tide/client";
+import { openRunPanel, useRunSession } from "../../state/run.ts";
 import styles from "./StatusBar.module.css";
 
 const LABEL: Record<string, string> = {
@@ -61,6 +65,47 @@ function GitStatus({ thread }: { thread: Thread }) {
       ) : null}
       {thread.pr ? <PrBadge pr={thread.pr} /> : null}
     </>
+  );
+}
+
+/** `● :5173`: live dev servers of this thread; a click previews one. */
+function ThreadPorts({ thread }: { thread: Thread }) {
+  const ports = useThreadPorts(thread.projectId, thread.id);
+  return (
+    <>
+      {ports.map((port) => (
+        <button
+          key={`${port.port}-${port.pid}`}
+          type="button"
+          className={`${styles.item} ${styles.portChip}`}
+          onClick={() => openPortInPreview(thread.projectId, port, thread.id)}
+          title={`${port.command} (pid ${port.pid}). Open in Preview`}
+        >
+          <span className={styles.portDot} aria-hidden="true" />:{port.port}
+        </button>
+      ))}
+    </>
+  );
+}
+
+/** `● 2/3`: the project's run stack while something is up or starting; a click opens the Run panel. */
+function StackChip({ thread }: { thread: Thread }) {
+  const summary = runSummary(useRunSession(thread.projectId));
+  if (summary.up === 0 && summary.worst !== "starting") return null;
+  return (
+    <button
+      type="button"
+      className={`${styles.item} ${styles.portChip}`}
+      onClick={() => {
+        const ui = useUi.getState();
+        if (ui.focusMode === "thread") ui.setFocusMode("split");
+        openRunPanel(thread.id);
+      }}
+      title={`Run stack: ${summary.up} of ${summary.total} up. Open the Run panel`}
+    >
+      <span className={styles.portDot} data-state={summary.worst ?? "idle"} aria-hidden="true" />
+      {summary.up}/{summary.total}
+    </button>
   );
 }
 
@@ -142,6 +187,8 @@ export function StatusBar() {
       ) : null}
       {thread ? <ThreadStats thread={thread} /> : null}
       {thread ? <GitStatus thread={thread} /> : null}
+      {thread ? <ThreadPorts thread={thread} /> : null}
+      {thread ? <StackChip thread={thread} /> : null}
       {thread ? <EditorPosition threadId={thread.id} /> : null}
       <LimitsItem />
       {lastError ? <span className={styles.error}>{lastError}</span> : null}

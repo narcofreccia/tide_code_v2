@@ -207,3 +207,41 @@
 .fix .hint { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; overflow-wrap: anywhere; }
 .dialogHead { display: flex; align-items: center; gap: var(--sp-2); }
 .elsewhere { padding-bottom: var(--sp-1); border-bottom: 1px solid var(--border); }
+
+/* ---- moved ports (plan dialog) ---- */
+.moves {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+}
+.movesTitle { margin: 0; color: var(--muted); font-size: var(--fs-xs); font-weight: var(--fw-semibold); letter-spacing: var(--ls-label); text-transform: uppercase; }
+.move { display: flex; flex-direction: column; gap: var(--sp-1); font-variant-numeric: tabular-nums; }
+.moveNeeds { padding-left: var(--sp-2); border-left: 2px solid var(--st-needs); }
+.moveNeeds strong { color: var(--st-needs); }
+.moveNote { color: var(--st-needs); font-size: var(--fs-xs); }
+
+/* ---- Run button (workbench header): main action + caret into the panel ---- */
+.split { display: inline-flex; align-items: center; }
+.runMain { gap: var(--sp-1); font-variant-numeric: tabular-nums; }
+.runCaret { padding-left: 2px; padding-right: 2px; }
+.runPanel { width: min(560px, calc(100vw - 16px)); max-width: none; max-height: 70vh; padding: 0; gap: 0; }
+
+/* ---- per-repo checkout picker ---- */
+.pickTrigger { min-width: 0; max-width: 240px; height: 20px; padding: 0 var(--sp-1); gap: var(--sp-1); font-size: var(--fs-xs); font-weight: var(--fw-regular); letter-spacing: normal; text-transform: none; }
+.pickLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pickPanel { width: min(360px, calc(100vw - 16px)); max-height: min(420px, 60vh); }
+.picker { display: flex; flex-direction: column; min-height: 0; }
+.pickMark { flex: none; display: inline-flex; width: 12px; color: var(--accent); }
+.pickMain { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pickSub { min-width: 0; overflow: hidden; color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+.pickTag { flex: none; margin-left: auto; color: var(--muted); font-size: var(--fs-xs); }
+.pickRemove { display: flex; flex-direction: column; padding: var(--sp-1) var(--sp-2); border-top: 1px solid var(--border); }
+.pickRemoveRow { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--row-h); font-size: var(--fs-sm); }
+.stripPickers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2) var(--sp-1); }
+
+/* ---- checkout switches (plan dialog) ---- */
+.switches { display: flex; flex-direction: column; gap: var(--sp-1); }

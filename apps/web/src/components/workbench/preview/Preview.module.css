@@ -59,4 +59,10 @@
 }
 .help { flex-basis: 100%; margin: 0; color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 /* R13: the run stack under the empty state */
-.run { min-width: 0; border-top: 1px solid var(--border); }
+
+.projectPorts { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2); border-top: 1px solid var(--border); }
+.projectPort { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.source { padding: 0 var(--sp-1); border: 1px solid var(--border); border-radius: var(--radius); color: var(--muted); font-size: var(--fs-xs); }
+
+/* Proxy / Inspect feedback under the URL bar */
+.notice { margin: 0; padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: var(--fs-sm); }

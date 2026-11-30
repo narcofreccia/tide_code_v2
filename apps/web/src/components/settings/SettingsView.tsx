@@ -45,6 +45,9 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
 };
 
 const FLASH_MS = 1200;
+const CORE_SECTIONS: SettingsSection[] = ["general", "projects", "providers", "appearance", "keyboard"];
+const WORKFLOW_SECTIONS: SettingsSection[] = ["inbox", "notifications", "git", "teams"];
+const ADVANCED_SECTIONS: SettingsSection[] = ["automations", "decisions", "glassBox", "environments"];
 
 /** Sections whose values live on the server: per-environment ones plus Keyboard (the primary's keybindings). */
 function serverBacked(section: SettingsSection): boolean {
@@ -122,6 +125,7 @@ export function SettingsView() {
   const setSection = useUi((s) => s.setSettingsSection);
   const closeSettings = useUi((s) => s.closeSettings);
   const [query, setQuery] = useState("");
+  const [advancedExpanded, setAdvancedExpanded] = useState(false);
   const [target, setTarget] = useState<string | null>(null);
   const content = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
@@ -135,6 +139,13 @@ export function SettingsView() {
     return () => selectSettingsEnv(undefined);
   }, [perEnvironment, chosen]);
   const match = useMemo(() => searchSettings(query, SETTINGS_SECTIONS, SECTION_META), [query]);
+  const filtered = (sections: SettingsSection[]): SettingsSection[] =>
+    sections.filter((item) => match.sections.includes(item));
+  const core = filtered(CORE_SECTIONS);
+  const workflow = filtered(WORKFLOW_SECTIONS);
+  const advanced = filtered(ADVANCED_SECTIONS);
+  const searching = query.trim() !== "";
+  const showAdvanced = searching || ADVANCED_SECTIONS.includes(section) || advancedExpanded;
   const clearTarget = useMemo(() => () => setTarget(null), []);
   useScrollTarget(target, section, clearTarget);
 
@@ -169,21 +180,24 @@ export function SettingsView() {
           />
         </label>
         <nav className={styles.nav} aria-label="Settings sections">
-          <ul className={styles.list}>
-            {match.sections.map((item) => (
-              <li key={item}>
-                <button
-                  type="button"
-                  className={`${styles.navItem} ${item === section ? styles.active : ""}`}
-                  aria-current={item === section ? "page" : undefined}
-                  onClick={() => open(item)}
-                >
-                  {SECTION_META[item].title}
-                </button>
-              </li>
-            ))}
-          </ul>
-          {query.trim() !== "" && match.sections.length === 0 ? <p className={styles.empty}>No settings match.</p> : null}
+          {core.length > 0 ? <SectionGroup title="Core" sections={core} active={section} open={open} /> : null}
+          {workflow.length > 0 ? <SectionGroup title="Workflow" sections={workflow} active={section} open={open} /> : null}
+          {advanced.length > 0 ? (
+            <div className={styles.group}>
+              <button
+                className={styles.advancedToggle}
+                type="button"
+                aria-expanded={showAdvanced}
+                onClick={() => setAdvancedExpanded((expanded) => !expanded)}
+              >
+                <Icon name="chevronRight" size={14} className={`${styles.chevron} ${showAdvanced ? styles.chevronOpen : ""}`} />
+                Advanced
+              </button>
+              {showAdvanced ? <SectionList sections={advanced} active={section} open={open} /> : null}
+            </div>
+          ) : null}
+          {filtered(["about"]).length > 0 ? <SectionList sections={["about"]} active={section} open={open} /> : null}
+          {searching && match.sections.length === 0 ? <p className={styles.empty}>No settings match.</p> : null}
         </nav>
         {match.rows.length > 0 ? (
           <ul className={styles.results} aria-label="Matching settings">
@@ -220,5 +234,42 @@ export function SettingsView() {
         </MachineSlotContext.Provider>
       </div>
     </section>
+  );
+}
+
+function SectionGroup({ title, sections, active, open }: {
+  title: string;
+  sections: SettingsSection[];
+  active: SettingsSection;
+  open: (section: SettingsSection) => void;
+}) {
+  return (
+    <div className={styles.group}>
+      <h3 className={styles.groupHeading}>{title}</h3>
+      <SectionList sections={sections} active={active} open={open} />
+    </div>
+  );
+}
+
+function SectionList({ sections, active, open }: {
+  sections: SettingsSection[];
+  active: SettingsSection;
+  open: (section: SettingsSection) => void;
+}) {
+  return (
+    <ul className={styles.list}>
+      {sections.map((item) => (
+        <li key={item}>
+          <button
+            type="button"
+            className={`${styles.navItem} ${item === active ? styles.active : ""}`}
+            aria-current={item === active ? "page" : undefined}
+            onClick={() => open(item)}
+          >
+            {SECTION_META[item].title}
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -296,6 +296,16 @@ export class Git {
     return out;
   }
 
+  /** Local branch names (`refs/heads`), most recently committed first. */
+  async localBranches(): Promise<string[]> {
+    const r = await this.tryRun(["for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/heads"]);
+    if (r.code !== 0) return [];
+    return r.stdout
+      .split("\n")
+      .filter((l) => l.startsWith("refs/heads/"))
+      .map((l) => l.slice("refs/heads/".length));
+  }
+
   /** `git branch -D`; false when git refused (unknown branch, still checked out). */
   async deleteBranch(name: string): Promise<boolean> {
     const r = await this.tryRun(["branch", "-D", name]);

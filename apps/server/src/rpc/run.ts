@@ -45,31 +45,35 @@ const isFile = (path: string): Promise<boolean> => stat(path).then(
 );
 
 /**
- * The root repo at a thread's worktree, under the main checkout's repoKey. A full checkout carries its
- * own QUICKSTART.md / `.tide/run.json`; without either the main checkout's profile applies (nothing is copied).
+ * A stack repo at another checkout (a thread's worktree, any git worktree, a run-only one), under the main
+ * checkout's repoKey. A checkout carrying its own QUICKSTART.md / `.tide/run.json` uses it; without either,
+ * or when the directory does not exist yet (a run checkout made on start), the main checkout's profile applies.
  */
-async function loadWorktreeRoot(main: RunRepo, worktreePath: string): Promise<RunRepo> {
-  const own = (await isFile(join(worktreePath, QUICKSTART))) || (await isFile(join(worktreePath, RUN_JSON)));
-  if (!own) return { ...main, path: worktreePath };
+export async function loadRepoAt(main: RunRepo, path: string): Promise<RunRepo> {
+  const own = (await isFile(join(path, QUICKSTART))) || (await isFile(join(path, RUN_JSON)));
+  if (!own) return { ...main, path };
   try {
-    const loaded = await loadRepoProfile(worktreePath, { repoKey: main.repoKey, write: false });
+    const loaded = await loadRepoProfile(path, { repoKey: main.repoKey, write: false });
     const { profile: _main, error: _error, ...base } = main;
     return {
       ...base,
-      path: worktreePath,
+      path,
       ...(loaded.profile ? { profile: { ...loaded.profile, repoKey: main.repoKey } } : {}),
       stale: loaded.stale,
       ...(loaded.error !== undefined ? { error: loaded.error } : {}),
     };
   } catch (err) {
-    return { ...main, path: worktreePath, error: (err as Error)?.message ?? String(err) };
+    return { ...main, path, error: (err as Error)?.message ?? String(err) };
   }
 }
 
-/** Every repo of the project, loaded (errors per repo, never thrown) and cross-resolved; `rootPath` = a worktree of the root repo. */
-export async function loadProjectRepos(deps: RunProfileDeps, projectId: string, rootPath?: string): Promise<RunRepo[]> {
+/** Every repo of the project, loaded (errors per repo, never thrown) and cross-resolved; `paths`: repoId → another checkout of that repo. */
+export async function loadProjectRepos(deps: RunProfileDeps, projectId: string, paths?: Record<string, string>): Promise<RunRepo[]> {
   const repos = await Promise.all(reposOf(deps, projectId).map(loadOne));
-  if (rootPath !== undefined && repos[0] !== undefined && rootPath !== repos[0].path) repos[0] = await loadWorktreeRoot(repos[0], rootPath);
+  for (const [i, repo] of repos.entries()) {
+    const path = paths?.[repo.repoId];
+    if (path !== undefined && path !== repo.path) repos[i] = await loadRepoAt(repo, path);
+  }
   return resolveConnects(repos);
 }
 

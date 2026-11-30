@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { RunConflict, RunListen, RunPlan, RunPlanRow, RunRepo, RunService } from "@tide/contracts";
+import type { RunConflict, RunListen, RunMove, RunPlan, RunPlanRow, RunRepo, RunService } from "@tide/contracts";
 import { parseKey, serviceKey as serviceKeyOf } from "./keys.ts";
 
 /** listen key from a service key (`<repoKey>.<serviceId>` + `.<listen>`), see keys.ts */
@@ -81,12 +81,26 @@ export function withPortFlag(command: string, listen: RunListen, port: number): 
 
 const render = (template: string, port: number, host: string): string => template.replaceAll("${port}", String(port)).replaceAll("${host}", host);
 
+/** The listen a connect target names (`<repoKey>.<serviceId>[.<listen>]`; no listen = the service's first). */
+function resolveTarget(target: string, byKey: Map<string, Svc>): { svc: Svc; listen: RunListen } | undefined {
+  const parsed = parseKey(target);
+  if (parsed === undefined) return undefined;
+  const svc = byKey.get(serviceKeyOf(parsed.repoKey, parsed.serviceId));
+  if (svc === undefined) return undefined;
+  const listen = parsed.listen !== undefined ? svc.service.listens.find((l) => l.name === parsed.listen) : svc.service.listens[0];
+  return listen === undefined ? undefined : { svc, listen };
+}
+
 /**
- * Plans a stack start (pure). Order: topological by `dependsOn`; port assignment visits fixed listens
- * first, then pinned ones, then the rest, each group in that order. Per listen the wanted port is the
- * pin, else the preferred port; fixed or pinned listens never move (busy ⇒ conflict), the rest move to
- * the first free port of their range. Env: static `env`, then the listens, then the connects rendered
- * from the ports this plan assigned.
+ * Plans a stack start (pure). Order: topological by `dependsOn`. Port assignment visits fixed listens
+ * first, then pinned ones, then the movable rest ordered by inbound connects (how many other selected
+ * services point at the listen, most first, so the one everybody's URLs name keeps its port), ties in
+ * service order. Per listen the wanted port is the pin, else the preferred port; fixed or pinned
+ * listens never move (busy ⇒ conflict, with the holder's `pid` when it is outside the stack). A
+ * movable one moves to the first free port of its range, avoiding first the ports later listens want,
+ * the `?:<port>` targets of unresolved connects and the preferred ports of unselected services; when
+ * nothing outside that set is free it takes any free port. Each move is reported in `moves`. Env:
+ * static `env`, then the listens, then the connects rendered from the ports this plan assigned.
  */
 export function planStack(input: PlanInput): RunPlan {
   const warnings: string[] = [];
@@ -100,6 +114,7 @@ export function planStack(input: PlanInput): RunPlan {
     warnings.push(repo?.error !== undefined ? `${key}: ${repo.repoKey} is not available (${repo.error})` : `${key}: no such service`);
   }
   const ordered = topoOrder(all.filter((s) => selectedSet.has(s.key)), warnings);
+  const orderedKeys = new Set(ordered.map((s) => s.key));
   for (const s of ordered) {
     for (const id of s.service.dependsOn ?? []) {
       const dep = serviceKeyOf(s.repoKey, id);
@@ -112,6 +127,25 @@ export function planStack(input: PlanInput): RunPlan {
   const external = new Map<number, { pid: number; command: string }>();
   for (const l of input.listening) if (!input.ownPorts.has(l.port) && !external.has(l.port)) external.set(l.port, { pid: l.pid, command: l.command });
   const claimed = new Map<number, string>();
+  const moves: RunMove[] = [];
+  // inbound connects per listen key, from other selected services
+  const inbound = new Map<string, number>();
+  // ports a mover avoids: unresolved `?:<port>` targets and what unselected services prefer
+  const reserved = new Set<number>();
+  for (const s of ordered) {
+    for (const c of s.service.connects) {
+      const unresolved = /^\?:(\d+)$/.exec(c.to);
+      if (unresolved !== null) {
+        reserved.add(Number(unresolved[1]));
+        continue;
+      }
+      const target = resolveTarget(c.to, byKey);
+      if (target === undefined || target.svc.key === s.key || !orderedKeys.has(target.svc.key)) continue;
+      const lkey = listenKeyOf(target.svc.key, target.listen.name);
+      inbound.set(lkey, (inbound.get(lkey) ?? 0) + 1);
+    }
+  }
+  for (const s of all) if (!orderedKeys.has(s.key)) for (const l of s.service.listens) reserved.add(l.port);
   const assigned = new Map<string, Record<string, number>>();
   const moved = new Map<string, Record<string, number>>();
   const blocked = new Map<string, string>();
@@ -128,7 +162,11 @@ export function planStack(input: PlanInput): RunPlan {
     }),
   );
   const rank = (i: Item): number => (i.listen.how === "fixed" ? 0 : i.pin !== undefined ? 1 : 2);
-  const queue = items.map((item, index) => ({ item, index })).sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index).map((x) => x.item);
+  const inboundOf = (i: Item): number => inbound.get(i.lkey) ?? 0;
+  const queue = items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => rank(a.item) - rank(b.item) || (rank(a.item) === 2 ? inboundOf(b.item) - inboundOf(a.item) : 0) || a.index - b.index)
+    .map((x) => x.item);
   for (const item of queue) if (item.listen.how === "fixed" && input.pins[item.lkey] !== undefined) warnings.push(`${item.lkey}: fixed port ${item.listen.port} cannot be pinned elsewhere`);
 
   const busyWith = (port: number): string | undefined => {
@@ -136,6 +174,11 @@ export function planStack(input: PlanInput): RunPlan {
     if (owner !== undefined) return owner;
     const ext = external.get(port);
     return ext !== undefined ? `external pid ${ext.pid} (${ext.command})` : undefined;
+  };
+  /** the holder's pid when it is a process outside the stack */
+  const externalPid = (port: number): { pid: number } | Record<string, never> => {
+    const ext = claimed.has(port) ? undefined : external.get(port);
+    return ext !== undefined ? { pid: ext.pid } : {};
   };
 
   queue.forEach((item, qi) => {
@@ -147,7 +190,7 @@ export function planStack(input: PlanInput): RunPlan {
       return;
     }
     const block = (other: string, reason: string): void => {
-      conflicts.push({ key: lkey, port: want, with: other, reason });
+      conflicts.push({ key: lkey, port: want, with: other, reason, ...externalPid(want) });
       blocked.set(svc.key, reason);
       ports[listen.name] = want;
     };
@@ -164,24 +207,23 @@ export function planStack(input: PlanInput): RunPlan {
     const laterWants = new Set(queue.slice(qi + 1).map((i) => i.pin ?? i.listen.port));
     let free: number | undefined;
     for (const avoid of [true, false]) {
-      for (let p = lo; p <= hi && free === undefined; p++) if (p >= 1 && p <= 65535 && busyWith(p) === undefined && !(avoid && laterWants.has(p))) free = p;
+      for (let p = lo; p <= hi && free === undefined; p++) {
+        if (p >= 1 && p <= 65535 && busyWith(p) === undefined && !(avoid && (laterWants.has(p) || reserved.has(p)))) free = p;
+      }
       if (free !== undefined) break;
     }
     if (free === undefined) return block(other, `${svc.key}: port ${want} is taken by ${other} and nothing in ${lo}–${hi} is free`);
     claimed.set(free, svc.key);
     ports[listen.name] = free;
     (moved.get(svc.key) as Record<string, number>)[listen.name] = want;
+    moves.push({ key: lkey, from: want, to: free, with: other, ...externalPid(want), inbound: inboundOf(item) });
   });
 
   // ---- env and commands ----
   const portOf = (target: string): { port: number; selected: boolean } | undefined => {
-    const parsed = parseKey(target);
-    if (parsed === undefined) return undefined;
-    const listenName = parsed.listen;
-    const svc = byKey.get(serviceKeyOf(parsed.repoKey, parsed.serviceId));
-    if (svc === undefined) return undefined;
-    const listen = listenName !== undefined ? svc.service.listens.find((l) => l.name === listenName) : svc.service.listens[0];
-    if (listen === undefined) return undefined;
+    const resolved = resolveTarget(target, byKey);
+    if (resolved === undefined) return undefined;
+    const { svc, listen } = resolved;
     const planned = assigned.get(svc.key)?.[listen.name];
     return planned !== undefined ? { port: planned, selected: true } : { port: listen.port, selected: false };
   };
@@ -242,6 +284,7 @@ export function planStack(input: PlanInput): RunPlan {
     status: conflicts.length > 0 ? "blocked" : "ok",
     rows,
     conflicts,
+    moves,
     warnings: [...new Set(warnings)],
     host: input.host,
     plannedAt: input.now,

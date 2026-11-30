@@ -19,6 +19,19 @@ You move the work between harnesses yourself. Nothing runs without a click.
 
 Use this when you want to read each step before the next one starts.
 
+## Compare / Race Mode
+
+In the New Thread dialog, open **Compare** to send one prompt to 2–4 sibling threads, each in
+its own worktree and sharing a `compareGroupId`. **CompareView** shows their status, cost, and
+diffs side by side while they work. Pick a winner to open it as a normal thread and archive the
+losing siblings with their worktrees.
+
+## GitHub Issues → Worktree
+
+From **Pull requests** → **Issues**, open an issue and choose **Start in worktree**. Tide creates
+a worktree thread with a prompt seeded from the issue and a `Closes #<N>` instruction for the
+resulting pull request.
+
 ## 2. One lead with `tide_delegate`
 
 Any thread can hand work to another harness through the `tide` MCP server attached to every

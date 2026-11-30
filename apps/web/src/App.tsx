@@ -15,10 +15,12 @@ import { Workbench } from "./components/workbench/Workbench.tsx";
 import { SettingsView } from "./components/settings/SettingsView.tsx";
 import { PrsView } from "./components/prs/PrsView.tsx";
 import { LinkPrDialogHost } from "./components/prs/LinkPrDialog.tsx";
+import { CompareView } from "./components/compare/CompareView.tsx";
 import { UsageView } from "./components/usage/UsageView.tsx";
 import { useSelectedThread } from "./state/hooks.ts";
 import { useUi } from "./state/ui.ts";
 import { ToastHost } from "./components/ui/Toast.tsx";
+import { RunReviewHost } from "./components/workbench/run/RunReviewHost.tsx";
 import { QuickOpen } from "./components/shell/QuickOpen.tsx";
 import { NewThreadDialogHost } from "./components/shell/NewThreadPopover.tsx";
 import { CommandPaletteHost } from "./components/shell/CommandPalette.tsx";
@@ -46,6 +48,7 @@ function Content() {
   const focusMode = useUi((s) => s.focusMode);
   const expertsSessionId = useUi((s) => s.selectedExpertsSessionId);
   const allThreadsProjectId = useUi((s) => s.allThreadsProjectId);
+  const compareGroupId = useUi((s) => s.selectedCompareGroupId);
   const thread = useSelectedThread();
   const { phone } = useViewport();
   const inboxOpen = useMobileNav((s) => s.inboxOpen);
@@ -54,6 +57,7 @@ function Content() {
   if (view === "settings") return <SettingsView />;
   if (view === "prs") return <PrsView />;
   if (view === "usage") return <UsageView />;
+  if (view === "compare" && compareGroupId !== null) return <CompareView groupId={compareGroupId} />;
   if (view === "threads" && allThreadsProjectId) return <AllThreads projectId={allThreadsProjectId} />;
   if (view === "experts" && expertsSessionId) {
     const board = <ExpertsView sessionId={expertsSessionId} />;
@@ -128,6 +132,7 @@ export function App() {
       <LinkPrDialogHost />
       <MergeConfirmHost />
       <AddProjectDialogHost />
+      <RunReviewHost />
     </div>
   );
 }

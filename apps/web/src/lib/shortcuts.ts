@@ -5,6 +5,8 @@ import { CHANGES_TAB, closeActiveTab, openSearchTab, setActiveTab, setQuickOpen,
 import { setDrawerOpen, toggleDrawer } from "../state/terminals.ts";
 import { toggleTheme } from "../state/settings.ts";
 import { effortsOf, nextEffort, threadProviderStatus, useProvidersStore } from "../state/providers.ts";
+import { openRunPanel, quickStart, toggleRunPanel, useRun } from "../state/run.ts";
+import { runSummary } from "@tide/client";
 import { showToast } from "../state/toast.ts";
 import { updateThread } from "./threadActions.ts";
 import { useServerSettings } from "../state/serverSettings.ts";
@@ -98,6 +100,30 @@ function cycleEffort(): boolean {
   updateThread(id, { effort: next });
   const label = efforts.find((e) => e.id === next)?.label ?? "Default";
   showToast(thread.status === "running" ? `Effort: ${label} · applies from the next turn` : `Effort: ${label}`);
+  return true;
+}
+
+/** Whether the project has anything up or starting. */
+export function stackLaunched(projectId: string): boolean {
+  const summary = runSummary(useRun.getState().sessions[projectId]);
+  return summary.up > 0 || summary.worst === "starting";
+}
+
+/** Starts the thread's project stack; the Run panel opens when there is nothing to start yet (as the Run button does). */
+export function startRunStack(projectId: string, id: string): void {
+  void quickStart(projectId, id).then((result) => {
+    if (result === "empty") openRunPanel(id);
+  });
+}
+
+/** ⌘⇧B: toggle the Run panel when the stack is up or starting, else start it. */
+function runStackShortcut(): boolean {
+  const id = threadId();
+  if (!id) return false;
+  const projectId = useModel.getState().model.threads[id]?.projectId;
+  if (projectId === undefined) return false;
+  if (stackLaunched(projectId)) toggleRunPanel(id);
+  else startRunStack(projectId, id);
   return true;
 }
 
@@ -256,6 +282,7 @@ export const SHORTCUTS: Shortcut[] = [
       return true;
     },
   },
+  { id: "run-stack", keys: "⌘⇧B", label: "Run stack / open run panel", group: "Workbench", key: "b", shift: true, when: "thread", run: runStackShortcut },
   {
     id: "quick-open", keys: "⌘P", label: "Open file in worktree", group: "Workbench", key: "p", shift: false,
     when: "workbench",

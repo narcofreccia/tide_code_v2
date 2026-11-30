@@ -42,6 +42,8 @@ export interface TideConnectionOptions {
 
 /** Close code the server uses for a bad token / ticket; never retried with the same credentials. */
 export const UNAUTHORIZED_CLOSE = 4401;
+/** RFC 6455 close code when a single WebSocket frame exceeds the server or relay payload limit. */
+export const MESSAGE_TOO_LARGE_CLOSE = 1009;
 
 export class RpcCallError extends Error {
   readonly code: string;
@@ -74,6 +76,7 @@ interface ActiveStream {
 }
 
 const DISCONNECTED: RpcError = { code: "disconnected", message: "connection lost" };
+const MESSAGE_TOO_LARGE: RpcError = { code: "message-too-large", message: "message too large for the connection" };
 
 function abortReason(signal: AbortSignal): unknown {
   return signal.reason ?? new Error("aborted");
@@ -327,7 +330,7 @@ export class TideConnection {
       if (this.socket !== sock) return;
       this.socket = undefined;
       this.lastCloseCodeValue = typeof ev?.code === "number" ? ev.code : undefined;
-      this.failInFlight(DISCONNECTED);
+      this.failInFlight(this.lastCloseCodeValue === MESSAGE_TOO_LARGE_CLOSE ? MESSAGE_TOO_LARGE : DISCONNECTED);
       if (this.closedByUser) {
         this.setStatus("closed");
         return;

@@ -6,6 +6,7 @@ import { PROTOCOL_VERSION } from "../version.ts";
 import type { ClientTokenStore } from "./clientTokens.ts";
 import { hostRefusal, trustedOrigin, type HostPolicy } from "./hostOrigin.ts";
 import { RELAY_BUCKET, safeEqual, type PairingCodes } from "./pairing.ts";
+import type { PreviewProxy } from "./previewProxy.ts";
 import { isLoopbackHost } from "./remote.ts";
 import { landingPage, pairPage, type RemoteInfo } from "./remote.ts";
 import { serveStatic } from "./static.ts";
@@ -14,6 +15,7 @@ import type { TicketIssuer } from "./tickets.ts";
 export interface HttpContext {
   config: ServerConfig;
   tickets: TicketIssuer;
+  previewProxy?: PreviewProxy;
   pairing: PairingCodes;
   /** R17: per-device tokens minted by pairing; they buy tickets like the master token */
   clientTokens: ClientTokenStore;
@@ -252,6 +254,10 @@ export function createHttpHandler(ctx: HttpContext): (req: IncomingMessage, res:
       return;
     }
     const url = new URL(req.url ?? "/", "http://localhost");
+    if (ctx.previewProxy !== undefined && url.pathname.startsWith("/api/preview/")) {
+      ctx.previewProxy.handlePreviewRequest(req, res, url.pathname, url.search);
+      return;
+    }
     const method = req.method ?? "GET";
     const hits = table.flatMap((route) => {
       const param = match(route, url.pathname);

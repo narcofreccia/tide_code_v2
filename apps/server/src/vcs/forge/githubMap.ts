@@ -1,4 +1,4 @@
-import type { PrComment, PrDetail, PullRequest } from "@tide/contracts";
+import type { Issue, IssueDetail, PrComment, PrDetail, PullRequest } from "@tide/contracts";
 import type { CheckRun } from "./types.ts";
 
 /** Fields `gh pr list` / `gh pr view` are asked for; `pr.list` and PR watch read the same shape. */
@@ -66,9 +66,9 @@ function toReviewDecision(raw: unknown): NonNullable<PullRequest["reviewDecision
   }
 }
 
-/** `owner/name` from a PR URL (`https://host/owner/name/pull/7`). */
+/** `owner/name` from a PR or issue URL (`https://host/owner/name/pull/7`). */
 export function repoOfUrl(url: string): string | undefined {
-  const m = /^https?:\/\/[^/]+\/(.+)\/pull\/\d+\/?$/.exec(url);
+  const m = /^https?:\/\/[^/]+\/(.+)\/(?:pull|issues)\/\d+\/?$/.exec(url);
   return m?.[1];
 }
 
@@ -147,4 +147,49 @@ export function toPrDetail(raw: Raw, reviewComments: Raw[], now: number, viewer?
     comments,
     ...(viewer !== undefined ? { viewer } : {}),
   };
+}
+
+export const ISSUE_FIELDS = "number,title,state,url,author,labels,assignees,comments,updatedAt";
+export const ISSUE_DETAIL_FIELDS = `${ISSUE_FIELDS},body`;
+
+export function toIssue(value: unknown, now: number): Issue | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const raw = value as Raw;
+  const number = num(raw.number);
+  const url = str(raw.url);
+  if (number === undefined || url === undefined) return undefined;
+  const author = login(raw.author);
+  const repo = repoOfUrl(url);
+  const labels = arr(raw.labels).flatMap((label) => {
+    const name = str(label?.name);
+    const color = str(label?.color);
+    return name === undefined ? [] : [{ name, ...(color !== undefined ? { color } : {}) }];
+  });
+  return {
+    number,
+    title: str(raw.title) ?? "",
+    state: String(raw.state).toUpperCase() === "CLOSED" ? "closed" : "open",
+    url,
+    updatedAt: time(raw.updatedAt) ?? now,
+    labels,
+    assignees: arr(raw.assignees).map(login).filter((name) => name !== undefined),
+    comments: arr(raw.comments).length,
+    ...(author !== undefined ? { author } : {}),
+    ...(repo !== undefined ? { repo } : {}),
+  };
+}
+
+export function toIssueDetail(value: unknown, now: number): IssueDetail | undefined {
+  const issue = toIssue(value, now);
+  if (issue === undefined) return undefined;
+  const raw = value as Raw;
+  const comments = arr(raw.comments).filter(Boolean).map((comment) => ({
+    id: String(comment.id ?? ""),
+    author: login(comment.author) ?? "ghost",
+    body: String(comment.body ?? ""),
+    createdAt: time(comment.createdAt) ?? 0,
+  }));
+  comments.sort((a, b) => a.createdAt - b.createdAt);
+  const body = str(raw.body);
+  return { issue, comments, ...(body !== undefined ? { body } : {}) };
 }

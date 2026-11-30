@@ -1,13 +1,13 @@
 import type {
   ApprovalDecision,
   AttachmentRef,
-  ImageInput,
   InteractionMode,
   LinkAccess,
   MergeStrategy,
   ProviderKind,
   ReadModel,
   RuntimeMode,
+  StoredImage,
   Thread,
 } from "@tide/contracts";
 import { descendantThreads } from "@tide/client";
@@ -266,6 +266,8 @@ export interface NewThreadOptions {
   links?: { linkId: string; access: LinkAccess }[];
   /** R17: route to this machine explicitly (a project `project.ensure` just made there) */
   envId?: string;
+  /** D1: the Compare Harnesses race this thread is a contender of */
+  compareGroupId?: string;
 }
 
 /** Creates a thread (optionally as a child) and selects it. */
@@ -273,7 +275,7 @@ export async function createThread(
   projectId: string,
   provider: ProviderKind,
   options: NewThreadOptions = {},
-): Promise<void> {
+): Promise<string | undefined> {
   const result = await dispatch({
     type: "thread.create",
     projectId,
@@ -287,8 +289,11 @@ export async function createThread(
     ...(options.interaction === undefined ? {} : { interaction: options.interaction }),
     ...(options.useWorktree === undefined ? {} : { useWorktree: options.useWorktree }),
     ...(options.links === undefined ? {} : { links: options.links }),
+    ...(options.compareGroupId === undefined ? {} : { compareGroupId: options.compareGroupId }),
   }, options.envId === undefined ? undefined : { envId: options.envId });
   selectCreatedThread(result);
+  const created = result.events.find((r) => r.event.type === "thread.created");
+  return created?.event.type === "thread.created" ? created.event.thread.id : undefined;
 }
 
 /**
@@ -300,7 +305,7 @@ export async function createThread(
 export async function sendTurn(
   threadId: string,
   text: string,
-  images?: ImageInput[],
+  images?: StoredImage[],
   requestId: string = newId(),
   attachments?: AttachmentRef[],
   options: { freshSession?: true } = {},

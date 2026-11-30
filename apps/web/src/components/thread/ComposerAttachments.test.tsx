@@ -6,7 +6,8 @@ import { PROVIDER_FIXTURE } from "../settings/fixtures.ts";
 import { setProvidersForTest } from "../../state/providers.ts";
 import { resetFollowUp } from "../../lib/followUp.ts";
 import { useToasts } from "../../state/toast.ts";
-import { getDraft, resetDrafts } from "../../state/drafts.ts";
+import { getDraft, resetDrafts, setDraft } from "../../state/drafts.ts";
+import { INLINE_IMAGES_BASE64_CAP } from "../../lib/attachments.ts";
 
 const REF = { name: "spec.pdf", path: ".tide/attachments/01X/spec.pdf", mediaType: "application/pdf", bytes: 3 };
 
@@ -140,6 +141,49 @@ describe("Composer file attachments", () => {
     pick(Array.from({ length: 11 }, (_, i) => pdf(`f${i}.pdf`)));
     expect(screen.getByLabelText("Attached files").querySelectorAll("li")).toHaveLength(10);
     expect(useToasts.getState().toasts.map((t) => t.text)).toEqual(["At most 10 files per message"]);
+  });
+
+  it("uploads large multi-image drafts one by one via images.upload and sends blob refs", async () => {
+    useToasts.setState({ toasts: [] });
+    setProvidersForTest(PROVIDER_FIXTURE);
+    const chunk = "A".repeat(Math.ceil(INLINE_IMAGES_BASE64_CAP / 2) + 16);
+    setDraft("t1", {
+      text: "compare these three",
+      images: [
+        { id: "img-1", mediaType: "image/png", data: chunk, bytes: 4_400_000 },
+        { id: "img-2", mediaType: "image/png", data: chunk, bytes: 4_500_000 },
+        { id: "img-3", mediaType: "image/png", data: chunk, bytes: 4_600_000 },
+      ],
+    });
+    let seq = 0;
+    const rpc = mockRpc({
+      "images.upload": (params) => {
+        const { image } = params as { threadId: string; image: { mediaType: string; data: string } };
+        seq += 1;
+        return { image: { mediaType: image.mediaType, blob: String(seq).padStart(64, "0"), bytes: 4_400_000 + seq * 100_000 } };
+      },
+    });
+    const fake = attachFakeStore(modelWith({}));
+    render(<Composer thread={makeThread("t1")} />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByText("Send"));
+    });
+
+    await waitFor(() => expect(fake.dispatch).toHaveBeenCalled());
+    const uploads = rpc.mock.calls.filter(([m]) => m === "images.upload");
+    expect(uploads).toHaveLength(3);
+    expect(fake.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "turn.request",
+        text: "compare these three",
+        images: [
+          { mediaType: "image/png", blob: "1".padStart(64, "0"), bytes: 4_500_000 },
+          { mediaType: "image/png", blob: "2".padStart(64, "0"), bytes: 4_600_000 },
+          { mediaType: "image/png", blob: "3".padStart(64, "0"), bytes: 4_700_000 },
+        ],
+      }),
+    );
   });
 });
 

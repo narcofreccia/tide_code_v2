@@ -376,6 +376,15 @@ export type AttachmentRef = Static<typeof AttachmentRef>;
 export const SettleReason = Type.Union([Type.Literal("user"), Type.Literal("pr-merged"), Type.Literal("merged-back"), Type.Literal("inactive")]);
 export type SettleReason = Static<typeof SettleReason>;
 
+/** Kanban board column override; omitted means auto-derived from live thread state. */
+export const BoardColumn = Type.Union([
+  Type.Literal("todo"),
+  Type.Literal("in-progress"),
+  Type.Literal("review"),
+  Type.Literal("done"),
+]);
+export type BoardColumn = Static<typeof BoardColumn>;
+
 export const HandoffStrategy = Type.Union([Type.Literal("delta"), Type.Literal("full")]);
 export type HandoffStrategy = Static<typeof HandoffStrategy>;
 /**
@@ -492,6 +501,10 @@ export const Thread = Type.Object({
   settleReason: Type.Optional(SettleReason),
   /** R7: per-thread override of the inbox auto-settle rules; false = never settle this thread automatically */
   autoSettle: Type.Optional(Type.Boolean()),
+  /** Optional manual Kanban board column pin; cleared automatically when a turn runs, merges, or settles */
+  boardColumn: Type.Optional(BoardColumn),
+  /** Shared id linking sibling worktree threads spawned together in Compare / Race mode */
+  compareGroupId: Type.Optional(Type.String()),
   /** R5: this thread leads a team run; later stages are its delegates (matched by `delegateRole` = stage role) */
   team: Type.Optional(Type.Object({ name: Type.String(), stages: Type.Array(TeamStage) })),
   /** the server polls the linked PR and wakes the thread on CI failure, comments or conflicts */
@@ -546,7 +559,7 @@ export type ImageInput = Static<typeof ImageInput>;
  * stored by the server under its data dir) so the log and every subscriber stream stay small;
  * events written before R24 carry the bytes inline.
  */
-export const ImageBlob = Type.Object({ mediaType: Type.String(), blob: Type.String({ pattern: "^[0-9a-f]{64}$" }) });
+export const ImageBlob = Type.Object({ mediaType: Type.String(), blob: Type.String({ pattern: "^[0-9a-f]{64}$" }), bytes: Type.Optional(Type.Number({ minimum: 0 })) });
 export type ImageBlob = Static<typeof ImageBlob>;
 export const StoredImage = Type.Union([ImageInput, ImageBlob]);
 export type StoredImage = Static<typeof StoredImage>;

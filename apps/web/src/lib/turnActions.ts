@@ -1,5 +1,5 @@
 import { threadSendBlock } from "@tide/client";
-import type { AttachmentRef, ImageInput, ProviderKind, Thread } from "@tide/contracts";
+import type { AttachmentRef, ProviderKind, StoredImage, Thread } from "@tide/contracts";
 import { newId } from "@tide/contracts";
 import { dispatch, type DispatchResult } from "../state/model.ts";
 import { invalidateThread } from "../state/vcs.ts";
@@ -11,7 +11,7 @@ import { selectCreatedThread } from "./threadActions.ts";
 export async function steerTurn(
   threadId: string,
   text: string,
-  images?: ImageInput[],
+  images?: StoredImage[],
   commandId: string = newId(),
   attachments?: AttachmentRef[],
 ): Promise<void> {

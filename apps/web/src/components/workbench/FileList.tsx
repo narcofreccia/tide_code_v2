@@ -45,10 +45,39 @@ function linkedRows(group: LinkedDiffGroup): Row[] {
   }));
 }
 
-function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onSelect: () => void }) {
+interface ReviewProps {
+  reviewed: boolean;
+  comments: number;
+  onToggle: () => void;
+}
+
+function FileRow({
+  row,
+  selected,
+  onSelect,
+  review,
+}: {
+  row: Row;
+  selected: boolean;
+  onSelect: () => void;
+  review?: ReviewProps | undefined;
+}) {
   const { dir, base } = splitPath(row.path);
   return (
-    <li>
+    <li className={review ? styles.reviewRow : ""}>
+      {review ? (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={review.reviewed}
+          aria-label={`Mark ${row.path} reviewed`}
+          title={review.reviewed ? "Reviewed — click to unmark" : "Mark reviewed"}
+          className={`${styles.check} ${review.reviewed ? styles.checked : ""}`}
+          onClick={review.onToggle}
+        >
+          {review.reviewed ? <Icon name="check" size={11} /> : null}
+        </button>
+      ) : null}
       <button
         type="button"
         role="option"
@@ -64,6 +93,11 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
           <span className={styles.dir}>{dir}</span>
           <span className={styles.base}>{base}</span>
         </span>
+        {review && review.comments > 0 ? (
+          <span className={styles.badge} title={`${plural(review.comments, "review comment")}`}>
+            {review.comments}
+          </span>
+        ) : null}
         {row.additions === undefined && row.deletions === undefined ? null : (
           <span className={styles.stats}>
             <span className={styles.add}>+{row.additions ?? 0}</span>{" "}
@@ -89,6 +123,9 @@ export function FileList({
   revertLimit,
   collapsed,
   onToggle,
+  onToggleReviewed,
+  isReviewed,
+  commentCounts,
 }: {
   files: DiffFile[];
   /** linked-repo groups, rendered below the main files */
@@ -102,7 +139,20 @@ export function FileList({
   revertLimit?: string | undefined;
   collapsed: boolean;
   onToggle: () => void;
+  /** present = per-file "mark reviewed" checkmarks; the key matches `onSelect` */
+  onToggleReviewed?: (key: string) => void;
+  isReviewed?: (key: string) => boolean;
+  /** draft review comments per file key */
+  commentCounts?: Record<string, number>;
 }) {
+  const reviewFor = (row: Row): ReviewProps | undefined =>
+    onToggleReviewed
+      ? {
+          reviewed: isReviewed?.(row.key) === true,
+          comments: commentCounts?.[row.path] ?? 0,
+          onToggle: () => onToggleReviewed(row.key),
+        }
+      : undefined;
   const list = useRef<HTMLUListElement>(null);
   const rows = [...mainRows(files), ...linked.flatMap(linkedRows)];
   const index = rows.findIndex((r) => r.key === selected);
@@ -134,6 +184,12 @@ export function FileList({
       <div className={styles.head}>
         <span className={styles.heading}>
           {plural(rows.length, "file")}
+          {onToggleReviewed ? (
+            <span className={styles.reviewedCount}>
+              {" · "}
+              {rows.filter((r) => isReviewed?.(r.key) === true).length}/{rows.length} reviewed
+            </span>
+          ) : null}
         </span>
         <Button variant="quiet" onClick={onToggle} title="Hide files" aria-label="Hide files">
           <Icon name="chevronRight" size={14} className={styles.flip ?? ""} />
@@ -153,7 +209,13 @@ export function FileList({
         }}
       >
         {mainRows(files).map((row) => (
-          <FileRow key={row.key} row={row} selected={row.key === selected} onSelect={() => onSelect(row.key)} />
+          <FileRow
+            key={row.key}
+            row={row}
+            selected={row.key === selected}
+            onSelect={() => onSelect(row.key)}
+            review={reviewFor(row)}
+          />
         ))}
         {linked.map((group) => (
           <li key={group.linkId} className={styles.group}>
@@ -180,6 +242,7 @@ export function FileList({
                   row={row}
                   selected={row.key === selected}
                   onSelect={() => onSelect(row.key)}
+                  review={reviewFor(row)}
                 />
               ))}
             </ul>

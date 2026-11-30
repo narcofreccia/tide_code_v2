@@ -5,10 +5,13 @@ import { errorText } from "../../../lib/dispatchOrToast.ts";
 import { openPreviewTab } from "../../../state/workbench.ts";
 import { envOfThread } from "../../../state/environments.ts";
 import { previewHostFor, previewUrlFor, rehostLoopback } from "../../../lib/previewUrls.ts";
+import { openPortInBrowser, openPortInPreview, portLabel } from "../../../lib/portActions.ts";
+import { useProjectDeviceLimit } from "../../../state/deviceAccess.ts";
+import { killProjectPort, useProjectPorts } from "../../../state/ports.ts";
+import { openRunPanel, quickStart } from "../../../state/run.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Popover } from "../../ui/Popover.tsx";
-import { RunPanel } from "../run/RunPanel.tsx";
 import { normalizePreviewUrl } from "./PreviewTab.tsx";
 import styles from "./Preview.module.css";
 
@@ -102,13 +105,9 @@ function PortList({ threadId, close }: { threadId: string; close: () => void }) 
               <Icon name="refresh" size={14} />
               Refresh
             </Button>
+            {/* R13: start the project's stack; the Run button beside this menu shows it */}
+            {projectId === undefined ? null : <RunStackButton projectId={projectId} threadId={threadId} close={close} />}
           </div>
-          {/* R13: start the project's stack right from here */}
-          {projectId === undefined ? null : (
-            <div className={styles.run}>
-              <RunPanel projectId={projectId} threadId={threadId} />
-            </div>
-          )}
         </div>
       );
     }
@@ -118,8 +117,29 @@ function PortList({ threadId, close }: { threadId: string; close: () => void }) 
   return (
     <div className={styles.picker}>
       <div className={styles.body}>{body}</div>
+      {projectId === undefined ? null : <ProjectServers projectId={projectId} threadId={threadId} close={close} />}
       <ManualUrl threadId={threadId} close={close} />
     </div>
+  );
+}
+
+function RunStackButton({ projectId, threadId, close }: { projectId: string; threadId: string; close: () => void }) {
+  const limit = useProjectDeviceLimit(projectId);
+  return (
+    <Button
+      variant="quiet"
+      disabled={limit !== undefined}
+      title={limit ?? "Start the project's dev services"}
+      onClick={() => {
+        close();
+        void quickStart(projectId, threadId).then((result) => {
+          if (result === "empty") openRunPanel(threadId);
+        });
+      }}
+    >
+      <Icon name="play" size={14} />
+      Run stack
+    </Button>
   );
 }
 
@@ -140,6 +160,34 @@ function PortItems({ threadId, ports, close }: { threadId: string; ports: Port[]
           <span className={styles.port}>:{port.port}</span>
           <span className={styles.command}>{port.command}</span>
         </Button>
+      ))}
+    </div>
+  );
+}
+
+/** Every live port of the project (run stack, other worktrees, root) with where it comes from. */
+function ProjectServers({ projectId, threadId, close }: { projectId: string; threadId: string; close: () => void }) {
+  const ports = useProjectPorts(projectId);
+  const limit = useProjectDeviceLimit(projectId);
+  if (ports.length === 0) return null;
+  return (
+    <div className={styles.projectPorts} role="group" aria-label="Project servers">
+      <p className={styles.note}>Project servers</p>
+      {ports.map((port) => (
+        <div key={`${port.port}-${port.pid}`} className={styles.projectPort}>
+          <span className={styles.port}>:{port.port}</span>
+          <span className={styles.command} title={`${port.command} (pid ${port.pid})`}>{portLabel(port)}</span>
+          <span className={styles.source}>{port.source}</span>
+          <Button variant="quiet" onClick={() => { openPortInPreview(projectId, port, threadId); close(); }}>
+            Open in Preview
+          </Button>
+          <Button variant="quiet" onClick={() => openPortInBrowser(projectId, port)}>
+            Open in Browser
+          </Button>
+          <Button variant="quiet" disabled={limit !== undefined} title={limit} onClick={() => void killProjectPort(projectId, port.pid)}>
+            Stop
+          </Button>
+        </div>
       ))}
     </div>
   );

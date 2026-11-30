@@ -6,7 +6,7 @@ import { useModel } from "./model.ts";
 export type FocusMode = "thread" | "split" | "workbench";
 /** `threads` is the per-project "All threads" list opened from Mission Control. */
 /** `prs` is the PR tab (R10), `usage` the usage glass-box page. */
-export type View = "mission" | "thread" | "settings" | "experts" | "threads" | "prs" | "usage";
+export type View = "mission" | "thread" | "settings" | "experts" | "threads" | "prs" | "usage" | "compare";
 export type SettingsSection = "general" | "projects" | "inbox" | "notifications" | "providers" | "git" | "decisions" | "automations" | "teams" | "appearance" | "keyboard" | "environments" | "glassBox" | "about";
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
@@ -40,7 +40,9 @@ export interface ProjectDialog {
   projectId: string;
 }
 
-export type NewThreadTab = "thread" | "team";
+export type MissionTab = "overview" | "board";
+
+export type NewThreadTab = "thread" | "team" | "compare";
 
 export interface NewThreadRequest {
   projectId?: string;
@@ -60,6 +62,8 @@ interface UiState {
   expertsReturnTo: View;
   /** project whose "All threads" list fills the content area (view === "threads") */
   allThreadsProjectId: string | null;
+  /** the compare group whose contenders fill the content area (view === "compare") */
+  selectedCompareGroupId: string | null;
   /** the PR tab's project filter; null is "All projects" */
   prsProjectId: string | null;
   /** thread whose "Link a PR…" dialog is open, null when closed */
@@ -82,6 +86,9 @@ interface UiState {
   /** archive / detach confirmation, null when none is open */
   threadDialog: ThreadDialog | null;
   focusMode: FocusMode;
+  /** Mission Control body: the overview, or the workspace board (Todo · In Progress · Review · Done) */
+  missionTab: MissionTab;
+  setMissionTab: (tab: MissionTab) => void;
   railCollapsed: boolean;
   /** R12: rail panel width in px (beside the 44px strip), 240–360 */
   railWidth: number;
@@ -114,6 +121,8 @@ interface UiState {
   /** opens the PR tab, filtered to a project when one is given */
   showPrs: (projectId?: string | null) => void;
   showUsage: () => void;
+  /** opens the side-by-side view of one Compare Harnesses race */
+  showCompare: (groupId: string) => void;
   setLinkPrThread: (threadId: string | null) => void;
   showSettings: () => void;
   /** opens Settings on one section */
@@ -159,6 +168,7 @@ export const useUi = create<UiState>()(
       selectedExpertsSessionId: null,
       expertsReturnTo: "mission",
       allThreadsProjectId: null,
+      selectedCompareGroupId: null,
       prsProjectId: null,
       linkPrThreadId: null,
       newExpertsProjectId: null,
@@ -171,6 +181,7 @@ export const useUi = create<UiState>()(
       paletteOpen: false,
       threadDialog: null,
       focusMode: "split",
+      missionTab: "overview",
       railCollapsed: false,
       railWidth: RAIL_WIDTH.initial,
       mergeConfirmThreadId: null,
@@ -213,6 +224,7 @@ export const useUi = create<UiState>()(
         set(allThreadsProjectId === null ? { allThreadsProjectId, view: "mission" } : { allThreadsProjectId, view: "threads" }),
       showPrs: (projectId = null) => set({ view: "prs", prsProjectId: projectId }),
       showUsage: () => set({ view: "usage" }),
+      showCompare: (selectedCompareGroupId) => set({ view: "compare", selectedCompareGroupId }),
       setLinkPrThread: (linkPrThreadId) => set({ linkPrThreadId }),
       showSettings: () =>
         set((s) => (s.view === "settings" ? s : { view: "settings", settingsReturnTo: s.view })),
@@ -237,6 +249,7 @@ export const useUi = create<UiState>()(
       setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
       setThreadDialog: (threadDialog) => set({ threadDialog }),
       setFocusMode: (focusMode) => set({ focusMode }),
+      setMissionTab: (missionTab) => set({ missionTab }),
       toggleRail: () => set((s) => ({ railCollapsed: !s.railCollapsed })),
       setRailWidth: (width) => set({ railWidth: clampRailWidth(width) }),
       setMergeConfirm: (mergeConfirmThreadId) => set({ mergeConfirmThreadId, mergeConfirmThreadIds: null }),
@@ -249,6 +262,7 @@ export const useUi = create<UiState>()(
       name: UI_STORAGE_KEY,
       partialize: (s) => ({
         focusMode: s.focusMode,
+        missionTab: s.missionTab,
         railCollapsed: s.railCollapsed,
         railWidth: s.railWidth,
         splitRatio: s.splitRatio,

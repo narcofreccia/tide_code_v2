@@ -69,6 +69,11 @@ folded to one line (`4 agents ready · 1 needs login`), expandable to the per-ha
 A thread with a linked PR and a watch shows a PR watch pill on its card:
 `👁 PR #12 · ✔ · 3 comments`. This is the landing view. "New thread" from here asks project → provider → worktree?.
 
+The **Overview | Board** toggle switches Mission Control to the hybrid smart Kanban board. Board
+columns are derived as Todo, In Progress, Review, and Done from thread state. Dragging a thread pins
+its column through `thread.board.set`; the pin clears when a turn starts, the thread merges, or it
+settles.
+
 **First run.** Until the first thread, Mission Control is a three-step checklist: add a repository,
 set up a harness, start a thread. The harness step reads every instance the server reports (the
 bundled harnesses and any ACP agent): with none installed it reads "Install a harness" and
@@ -97,6 +102,42 @@ remote thread, or a failed launch, falls back to the browser handoff, and the re
 whose process runs inside its worktree (an agent's own Bash tool starts servers outside Tide's
 terminals). With none found it says so, offers Refresh, and a URL field (`3000` or any
 `http://localhost:<port>`) opens any server as the preview tab.
+
+**Run button** sits left of Preview in the workbench header: idle `Run`, starting `N/M`, up `● N/M`
+(services up of planned). One click starts the project's stack on a planned port set; the plan dialog
+appears only when the plan is blocked or a port that other services point at had to move. The caret
+opens the Run panel (`⌘⇧B` starts the stack, or toggles the panel once something is up). The Preview tab
+opens once, when the frontend is ready. Preview's empty state offers a "Run stack" button instead of
+embedding the panel.
+
+**Checkout picker**: every repo group in the Run panel has a branch pill that says what the repo runs
+from (the live checkout while the stack is up, else the saved choice, else the default: the root
+follows the thread's worktree, a linked repo runs from its main checkout). It lists the default, the
+repo's checkouts (main, thread worktrees, other worktrees, run checkouts Tide made, which can be
+removed) and local branches without one (Tide creates a run checkout on start). Picking one while the
+stack is up restarts only that repo's services on the same ports, and a Preview showing one of them
+reloads once it is ready again. The collapsed strip above a live preview shows one picker per repo with
+services on. A Run-button start that would move a running repo opens the plan dialog, which lists the
+switches. All checkouts share one dev database.
+
+**Compare View** starts from the **Compare** tab in the New Thread dialog, which fans one prompt
+out to 2–4 worktree threads sharing a `compareGroupId`. The side-by-side view shows each
+contender's status, harness/model, cost, diff summary, and latest answer; **Pick winner** archives
+the other contenders and opens the winner. A `Compare (N)` chip on the ThreadHeader and BoardCard
+jumps back to the race while at least two contenders remain.
+
+**Preview Proxy & Inspect Mode.** PreviewTab has **Proxy** and **Inspect** toggles. Proxy obtains
+a server ticket and loads `/api/preview/<ticket>/<port>/*`, forwarding requests to that dev server
+and rewriting HTML paths/redirects so apps that refuse framing can load in the iframe. Inspect
+uses the proxy to inject a picker; clicking an element captures its DOM details and page URL into
+the thread composer. Both toggles require a preview URL with a port.
+
+**Issues Intake.** The Pull requests view has a **Pull requests | Issues** toggle. Issues lists
+GitHub issues; opening one shows its detail and **Start in worktree**, which seeds a new thread
+prompt from the issue and asks the resulting pull request to include `Closes #<N>`.
+
+**Live ports** appear as pills on Mission Control Project Cards and as chips in the StatusBar for
+the active thread. The unified Servers & Ports menu lists project listeners across these surfaces.
 
 **Thread**: one chronological stream. Messages are plain (the user's as a quiet labelled block,
 the assistant's as unboxed prose, both on one left edge). Activities are single lines
@@ -239,7 +280,7 @@ Composer: textarea, `@` mentions (worktree files), paste images, mode/provider/m
   40px of it. `localStorage["tide.debug.scroll"] = "1"` logs every follow/release change with its
   cause to the console.
 
-**Workbench › Changes**: turn selector (`Turn 3 of 5 ▾`, "all turns"), file list with +/−, unified/split toggle, Monaco diff. Actions: revert turn, open file, commit+push+PR.
+**Workbench › Changes**: turn selector (`Turn 3 of 5 ▾`, "all turns"), file list with +/−, unified/split toggle, Monaco diff. Click a line or range in MonacoDiff to add an inline review comment; added-file one-sided views support the same action. Draft comments live in session-persisted `reviewDrafts`. A sticky `ReviewCommentsBar` offers **Insert in composer** and **Send to agent**. File Reviewed checkmarks use an FNV-1a diff fingerprint and auto-uncheck when the file diff changes. Actions: revert turn, open file, commit+push+PR.
 **Workbench › File**: Monaco, write-enabled, dirty dot, `⌘S`. Open from diff, tree, `@mention`, activity line.
 **Workbench › Terminal**: xterm in the worktree; tabs; opened by `` ⌘` ``.
 Empty state: tree + "No changes in this thread yet".
@@ -273,7 +314,7 @@ path and the note. A live thread's link set is fixed at creation.
 repo's under a `label — path` header, opened at their absolute path, with
 "Revert linked changes" per group (`vcs.linkedRevert`).
 
-**Settings** (route `/settings`), fourteen sections in this order: General (follow-up default,
+**Settings** (route `/settings`): Core (General, Projects, Providers, Appearance, Keyboard) · Workflow (Inbox, Notifications, Git, Teams) · collapsible Advanced (Automations, Decisions, Glass box, Environments) · About. Advanced expands automatically while searching or when an Advanced section is deep-linked. A search box filters sections and jumps to a row. Sections: General (follow-up default,
 usage-limit policy, continue after restart, title instructions) · Projects (live projects, where
 clones go, per-project run) · Inbox (auto-settle, Working group, snooze options, text model) ·
 Notifications · Providers (installed/logged-in/version, default model and mode, login hint that
@@ -281,8 +322,7 @@ opens the terminal, extra accounts and ACP agents) · Git (worktree default, mer
 remote push and sync, generated messages) · Decisions (the TypeSafe Jev layer and its fallback) ·
 Automations (scheduled and webhook tasks) · Teams · Appearance (theme, density, VS Code colour
 theme, fonts, rail grouping) · Keyboard (the `lib/shortcuts.ts` registry, rebinding) · Environments
-(this machine, pairing, other machines, relay) · Glass box (status-bar limits, harness logs) · About. A search box filters sections and
-jumps to a row.
+(this machine, pairing, other machines, relay) · Glass box (status-bar limits, harness logs).
 
 Server-backed sections (the per-environment ones, with a "Settings of <machine>" picker when several
 machines are connected, and Keyboard) wait for that machine's `settings.get`: until it answers the
@@ -515,7 +555,7 @@ Monaco, the rail) are listed there without a handler and cannot be rebound.
   `y`/`n` approve/deny the focused card · `/` at the start of a line: slash commands + skills of the
   thread's harness · `@` mention a worktree file.
 - **Workbench:** `` ⌘` `` terminal drawer (from Thread focus it widens to Split) · `⌘P` open file in
-  worktree · `⌘⇧F` search in worktree · `⌘⇧E` toggle file tree · `⌘W` close tab (browser tab: `⌥W`) ·
+  worktree · `⌘⇧F` search in worktree · `⌘⇧E` toggle file tree · `⌘⇧B` run stack / open run panel · `⌘W` close tab (browser tab: `⌥W`) ·
   `⌘S` save · `⌘⇧D` unified/split diff · `[` `]` previous/next turn.
 - **Rail:** the single keys below, and `⌘Z` undo the last settle (outside text fields, while its toast
   is up or the rail/thread has focus).

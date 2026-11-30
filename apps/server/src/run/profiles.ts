@@ -67,7 +67,8 @@ function readStored(text: string | undefined): { profile?: RunProfile; error?: s
 
 /**
  * A repo's run profile: QUICKSTART.md block → `.tide/run.json` → manifest scan (then written as
- * `.tide/run.json`). `stale` = the stored manifest hash differs from the manifests on disk now.
+ * `.tide/run.json`). `stale` = the stored manifest hash differs from the manifests on disk now; a stale
+ * profile a scan wrote (`source: "manifest"`) is replaced by a fresh scan instead (saved when writing).
  * Cached per path by the stamps of every file it read; `invalidate` drops the entry.
  */
 export async function loadRepoProfile(repoPath: string, opts: { repoKey?: string; fs?: RepoFs; write?: boolean; now?: number } = {}): Promise<LoadedProfile> {
@@ -104,6 +105,12 @@ export async function loadRepoProfile(repoPath: string, opts: { repoKey?: string
     if (opts.write ?? real) await saveRunJson(repoPath, profile);
   } else {
     stale = profile.manifestHash !== "" && profile.manifestHash !== scan.profile.manifestHash;
+    if (stale && profile.source === "manifest") {
+      // machine-written: nobody's edits to keep, so it follows the manifests (with the source walk this time)
+      profile = (await scanRepo(fs, { repoKey, ...(opts.now !== undefined ? { now: opts.now } : {}) })).profile;
+      stale = false;
+      if (opts.write ?? real) await saveRunJson(repoPath, profile);
+    }
   }
   const result: LoadedProfile = { profile, stale, ...(errors.length > 0 ? { error: errors.join("; ") } : {}) };
   if (real) {

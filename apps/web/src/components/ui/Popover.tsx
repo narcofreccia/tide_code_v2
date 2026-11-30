@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "./Button.tsx";
 import { LAYER_ATTR, useAnchoredPanel } from "./useAnchoredPanel.ts";
@@ -19,6 +19,7 @@ export function Popover({
   align = "start",
   flush = false,
   panelClassName,
+  open: openProp,
   onOpenChange,
   children,
 }: {
@@ -34,19 +35,30 @@ export function Popover({
   flush?: boolean;
   /** extra class on the portalled panel: a caller-sized panel (width, max-height) */
   panelClassName?: string | undefined;
+  /** controlled: the caller owns the open state and hears every request through `onOpenChange` */
+  open?: boolean | undefined;
   /** told whenever the panel opens or closes, for callers that show state outside it */
   onOpenChange?: (open: boolean) => void;
   children: (close: () => void) => React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [innerOpen, setInnerOpen] = useState(false);
+  const controlled = openProp !== undefined;
+  const open = controlled ? openProp : innerOpen;
   const anchor = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const style = useAnchoredPanel(open, anchor, panel, { align });
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
   useEffect(() => {
-    onOpenChangeRef.current?.(open);
-  }, [open]);
+    if (!controlled) onOpenChangeRef.current?.(open);
+  }, [open, controlled]);
+  const setOpen = useCallback(
+    (next: boolean): void => {
+      if (controlled) onOpenChangeRef.current?.(next);
+      else setInnerOpen(next);
+    },
+    [controlled],
+  );
 
   useEffect(() => {
     if (!open) return undefined;
@@ -69,7 +81,7 @@ export function Popover({
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, setOpen]);
 
   return (
     <div className={styles.root} ref={anchor}>
@@ -81,7 +93,7 @@ export function Popover({
         className={triggerClassName}
         aria-expanded={open}
         aria-haspopup="dialog"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpen(!open)}
       >
         {label}
       </Button>

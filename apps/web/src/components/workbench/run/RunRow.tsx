@@ -4,7 +4,8 @@ import { openPreviewTab } from "../../../state/workbench.ts";
 import { envOfThread } from "../../../state/environments.ts";
 import { previewUrlFor } from "../../../lib/previewUrls.ts";
 import { useProjectDeviceLimit } from "../../../state/deviceAccess.ts";
-import { restartService, showServiceLog, startStack, stopStack } from "../../../state/run.ts";
+import { restartService, showServiceLog, stopStack } from "../../../state/run.ts";
+import { startService } from "../../../state/runCheckouts.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Checkbox } from "../../ui/Choice.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -151,7 +152,7 @@ export function RunRow({
         </span>
         <span className={styles.actions}>
           {live ? null : (
-            <Button variant="quiet" aria-label={`Start ${service.name}`} title={limit ?? "Start"} {...off} onClick={() => void startStack(projectId, { ...(threadId === undefined ? {} : { threadId }), selected: [key] })}>
+            <Button variant="quiet" aria-label={`Start ${service.name}`} title={limit ?? "Start"} {...off} onClick={() => void startService(projectId, key, threadId)}>
               <Icon name="play" size={14} />
             </Button>
           )}

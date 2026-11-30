@@ -33,3 +33,12 @@
 }
 .limits:hover { color: var(--text); }
 .limits + .error { margin-left: var(--sp-4); }
+.portChip { gap: var(--sp-1); padding: 0; border: 0; background: none; color: inherit; font: inherit; font-family: var(--font-mono); cursor: pointer; }
+.portChip:hover { color: var(--fg); }
+.portChip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.portDot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok, #3fb950); }
+/* the run stack chip: the dot follows the stack's worst state */
+.portDot[data-state="starting"] { background: var(--st-running); }
+.portDot[data-state="failed"] { background: var(--st-error); }
+.portDot[data-state="exited"] { background: var(--st-idle); }
+.portDot[data-state="external"] { background: var(--muted); }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunRepo, RunService, RunServiceStatus, RunSession } from "@tide/contracts";
-import { previewPort, runSummary, stackServices } from "./runSelectors.ts";
+import { checkoutLabel, previewPort, previewTarget, runSummary, stackServices } from "./runSelectors.ts";
 
 const svc = (id: string, patch: Partial<RunService> = {}): RunService => ({
   id,
@@ -84,5 +84,43 @@ describe("previewPort", () => {
     expect(previewPort({ hmr: 1421, http: 1420 })).toBe(1420);
     expect(previewPort({ hmr: 1421, metro: 8081 })).toBe(8081);
     expect(previewPort({ sync: 9 })).toBeUndefined();
+  });
+});
+
+describe("previewTarget", () => {
+  const http = (port: number) => [{ name: "http", port, how: "flag" as const }];
+  const services = stackServices(
+    [
+      repo("root", "backend", [
+        svc("api", { kind: "uvicorn", listens: http(8000) }),
+        svc("redis", { listens: [{ name: "tcp", port: 6379, how: "flag" }] }),
+        svc("jobs", { kind: "worker", listens: http(9000) }),
+      ]),
+      repo("l1", "frontend", [svc("web", { kind: "vite", listens: http(5173) })]),
+    ],
+    undefined,
+  );
+  const st = (state: RunServiceStatus["state"], ports: Record<string, number> = {}): RunServiceStatus => ({ state, ports, since: 1 });
+  const sess = (services: Record<string, RunServiceStatus>): RunSession => ({ projectId: "p", startedAt: 1, services });
+
+  it("waits for the frontend even when the API is up first, then opens its actual port", () => {
+    const all = { "backend.api": st("ready", { http: 8000 }), "backend.redis": st("running"), "backend.jobs": st("running") };
+    expect(previewTarget(sess({ ...all, "frontend.web": st("starting") }), services)).toEqual({ key: "frontend.web", port: 5173, ready: false });
+    expect(previewTarget(sess({ ...all, "frontend.web": st("running", { http: 5174 }) }), services)).toEqual({ key: "frontend.web", port: 5174, ready: true });
+  });
+
+  it("falls back to the API when the frontend failed; never a worker or redis", () => {
+    expect(previewTarget(sess({ "backend.api": st("running", { http: 8001 }), "frontend.web": st("failed") }), services)).toEqual({ key: "backend.api", port: 8001, ready: true });
+    expect(previewTarget(sess({ "backend.redis": st("running"), "backend.jobs": st("running") }), services)).toBeUndefined();
+    expect(previewTarget(undefined, services)).toBeUndefined();
+  });
+});
+
+describe("checkoutLabel", () => {
+  it("names the branch, else the folder, else the fallback", () => {
+    expect(checkoutLabel({ path: "/wt/feat", branch: "feat/x" }, "main checkout")).toBe("feat/x");
+    expect(checkoutLabel({ path: "/wt/detached/" }, "main checkout")).toBe("detached");
+    expect(checkoutLabel({ path: "C:\\wt\\win" }, "main checkout")).toBe("win");
+    expect(checkoutLabel(undefined, "main checkout")).toBe("main checkout");
   });
 });

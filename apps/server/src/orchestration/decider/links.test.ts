@@ -225,4 +225,20 @@ describe("decide: project.runStack.set (R13)", () => {
     expect(decide(model, { type: "project.runStack.set", projectId, runStack: { selected: [], pins: { x: 70000 } } }, ctx)).toMatchObject({ ok: false, error: { code: "invalid-command" } });
     expect(decide(model, { type: "project.runStack.set", projectId: "nope", runStack: { selected: [], pins: {} } }, ctx)).toMatchObject({ ok: false, error: { code: "not-found" } });
   });
+  it("keeps a checkout per repo and drops an empty map", () => {
+    const { model, projectId } = withLinks();
+    const linkId = model.projects[projectId]?.links?.[0]?.id ?? "";
+    const checkouts = { root: { kind: "branch" as const, branch: "feat/x" }, [linkId]: { kind: "path" as const, path: "/tmp/wt" } };
+    const { model: next } = run(model, { type: "project.runStack.set", projectId, runStack: { selected: [], pins: {}, checkouts } });
+    expect(next.projects[projectId]?.runStack?.checkouts).toEqual(checkouts);
+    const { model: cleared } = run(next, { type: "project.runStack.set", projectId, runStack: { selected: [], pins: {}, checkouts: {} } });
+    expect(cleared.projects[projectId]?.runStack).toEqual({ selected: [], pins: {} });
+  });
+  it("rejects a checkout for a repo outside the stack and an empty branch", () => {
+    const { model, projectId } = withLinks();
+    const set = (checkouts: Record<string, { kind: "branch"; branch: string }>) =>
+      decide(model, { type: "project.runStack.set", projectId, runStack: { selected: [], pins: {}, checkouts } }, ctx);
+    expect(set({ nope: { kind: "branch", branch: "main" } })).toMatchObject({ ok: false, error: { code: "invalid-command" } });
+    expect(set({ root: { kind: "branch", branch: " " } })).toMatchObject({ ok: false, error: { code: "invalid-command" } });
+  });
 });

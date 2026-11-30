@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as runState from "../state/run.ts";
+import { useRun } from "../state/run.ts";
 import { cleanup, render, screen } from "@testing-library/react";
 import { SHORTCUTS, handleShortcut, shortcutKeys } from "./shortcuts.ts";
 import { KeyboardSection } from "../components/settings/KeyboardSection.tsx";
@@ -43,9 +45,8 @@ describe("shortcuts registry", () => {
     expect(useUi.getState().focusMode).toBe("workbench");
     expect(press(",")).toBe(true);
     expect(useUi.getState().view).toBe("settings");
-    // ⌘S is table-only (Monaco owns it) and ⌘⇧B is not bound at all
+    // ⌘S is table-only (Monaco owns it)
     expect(press("s")).toBe(false);
-    expect(press("b", { shiftKey: true })).toBe(false);
     // ⌘` needs the workbench on screen, which "workbench" focus satisfies
     expect(press("`")).toBe(true);
   });
@@ -178,5 +179,33 @@ describe("the registry matches the surfaces' handlers", () => {
     expect(keys("effort")?.keys).toBe("⌘⇧R");
     // surface-owned entries never reach the dispatcher or the rebinding table
     for (const id of ["send", "send-background", "send-alternate", "newline", "undo-settle", "close"]) expect(keys(id)?.run).toBeUndefined();
+  });
+});
+
+describe("run stack shortcut", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    useRun.setState({ sessions: {}, panelOpen: {} });
+  });
+
+  it("keeps ⌘B on the rail and binds ⌘⇧B to the stack", () => {
+    attachFakeStore(modelWith({ threads: { t1: makeThread("t1") } }));
+    useUi.getState().selectThread("t1");
+    const quick = vi.spyOn(runState, "quickStart").mockResolvedValue("started");
+    const rail = useUi.getState().railCollapsed;
+    expect(press("b")).toBe(true);
+    expect(useUi.getState().railCollapsed).toBe(!rail);
+    expect(quick).not.toHaveBeenCalled();
+    expect(press("b", { shiftKey: true })).toBe(true);
+    expect(useUi.getState().railCollapsed).toBe(!rail);
+    expect(quick).toHaveBeenCalledWith("p1", "t1");
+  });
+
+  it("opens the panel when there is nothing to start", async () => {
+    attachFakeStore(modelWith({ threads: { t1: makeThread("t1") } }));
+    useUi.getState().selectThread("t1");
+    vi.spyOn(runState, "quickStart").mockResolvedValue("empty");
+    press("b", { shiftKey: true });
+    await vi.waitFor(() => expect(useRun.getState().panelOpen["t1"]).toBe(true));
   });
 });

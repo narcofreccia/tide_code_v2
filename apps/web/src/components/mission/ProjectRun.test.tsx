@@ -14,10 +14,12 @@ vi.mock("../../state/environments.ts", async (importActual) => ({
   envOfThread: (id: string) => owners.threads[id],
 }));
 
-const hooks = vi.hoisted(() => ({ repos: [] as unknown[], session: undefined as unknown }));
+const hooks = vi.hoisted(() => ({ repos: [] as unknown[], session: undefined as unknown, quickStart: vi.fn(async () => "started") }));
 vi.mock("../../state/run.ts", () => ({
   useRunProfiles: () => ({ repos: hooks.repos, loading: false, error: undefined, refresh: () => {}, rescan: async () => {} }),
   useRunSession: () => hooks.session,
+  useRun: (select: (s: { quick: Record<string, boolean> }) => unknown) => select({ quick: {} }),
+  quickStart: hooks.quickStart,
 }));
 
 afterEach(() => {
@@ -25,6 +27,7 @@ afterEach(() => {
   resetUi();
   hooks.repos = [];
   hooks.session = undefined;
+  hooks.quickStart.mockClear();
   resetWorkbench();
   owners.projects = {}; owners.threads = {};
   useEnvironments.setState({ environments: [] });
@@ -73,5 +76,18 @@ describe("ProjectRun", () => {
     render(<ProjectRun projectId="p1" />);
     fireEvent.click(screen.getByText("Run · 1/1 up"));
     expect(activeTab("t1")).toEqual({ kind: "preview", url: "http://192.168.1.20:8081" });
+  });
+
+  it("offers a one-click Start stack on the main checkout while stopped, and none while up", () => {
+    hooks.repos = [repo];
+    attachFakeStore(modelWith({ projects: { p1: { id: "p1", title: "T", rootPath: "/a", createdAt: 1, updatedAt: 1 } } }));
+    render(<ProjectRun projectId="p1" />);
+    expect(screen.getByText("Run · stopped")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Start stack" }));
+    expect(hooks.quickStart).toHaveBeenCalledWith("p1");
+    cleanup();
+    hooks.session = { projectId: "p1", startedAt: 1, services: { "app.web": st("ready") } };
+    render(<ProjectRun projectId="p1" />);
+    expect(screen.queryByRole("button", { name: "Start stack" })).toBeNull();
   });
 });

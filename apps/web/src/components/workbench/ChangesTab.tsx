@@ -20,6 +20,17 @@ import { DiffPane } from "./DiffPane.tsx";
 import { FileList } from "./FileList.tsx";
 import { uniqueByPath } from "../../lib/diffStats.ts";
 import { MergeState } from "./MergeState.tsx";
+import { ReviewCommentsBar } from "./ReviewCommentsBar.tsx";
+import {
+  addComment,
+  fileDiffFingerprint,
+  removeComment,
+  toggleFileReviewed,
+  updateComment,
+  useReviewedMap,
+  useThreadComments,
+} from "../../state/reviewDrafts.ts";
+import { newId } from "@tide/contracts";
 import styles from "./ChangesTab.module.css";
 
 const EMPTY = "No changes in this thread yet.";
@@ -92,6 +103,26 @@ function ChangesFor({ thread }: { thread: Thread }) {
   const revertLimit = useThreadDeviceLimit(thread.id);
   const revertLinked = (group: LinkedDiffGroup): void => void revertLinkedChanges(thread.id, group.linkId);
 
+  const threadComments = useThreadComments(thread.id);
+  const reviewed = useReviewedMap(thread.id);
+  const fingerprints = new Map<string, string>();
+  for (const f of files) fingerprints.set(f.path, fileDiffFingerprint(f));
+  for (const g of linked) {
+    for (const f of g.files) fingerprints.set(linkedKey(g, f.path), fileDiffFingerprint(toDiffFile(g, f)));
+  }
+  const commentCounts: Record<string, number> = {};
+  for (const c of threadComments) commentCounts[c.path] = (commentCounts[c.path] ?? 0) + 1;
+  const review =
+    selectedFile && !fromLink
+      ? {
+          comments: threadComments,
+          onAddComment: (d: { startLine: number; endLine: number; codeExcerpt: string; body: string }) =>
+            addComment(thread.id, { ...d, id: newId(), path: selectedFile.path, createdAt: Date.now() }),
+          onUpdateComment: (id: string, body: string) => updateComment(thread.id, id, body),
+          onRemoveComment: (id: string) => removeComment(thread.id, id),
+        }
+      : undefined;
+
   const nothing = files.length === 0 && linked.length === 0;
 
   if (turns.length === 0 && selection === undefined && (commits ?? []).length === 0) {
@@ -136,10 +167,20 @@ function ChangesFor({ thread }: { thread: Thread }) {
             revertLimit={revertLimit}
             collapsed={collapsed}
             onToggle={toggleFileList}
+            onToggleReviewed={(key) => {
+              const fp = fingerprints.get(key);
+              if (fp !== undefined) toggleFileReviewed(thread.id, key, fp);
+            }}
+            isReviewed={(key) => {
+              const fp = fingerprints.get(key);
+              return fp !== undefined && reviewed[key] === fp;
+            }}
+            commentCounts={commentCounts}
           />
-          <DiffPane threadId={thread.id} diff={diff.data} file={selectedFile} />
+          <DiffPane threadId={thread.id} diff={diff.data} file={selectedFile} {...(review ? { review } : {})} />
         </div>
       )}
+      <ReviewCommentsBar thread={thread} onJump={(path) => pickFile(thread.id, path)} />
       {diff.loading && !diff.data ? <p className={styles.empty}>Loading changes…</p> : null}
     </div>
   );

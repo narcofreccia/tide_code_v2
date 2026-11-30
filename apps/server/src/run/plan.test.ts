@@ -209,4 +209,64 @@ describe("planStack", () => {
     expect(p.rows[0]?.dependsOn).toEqual([]);
     expect(p.warnings).toEqual(expect.arrayContaining(["nope.x: no such service", "backend.celery depends on backend.redis, which is not in the stack"]));
   });
+
+  describe("ranking, reserved ports and moves", () => {
+    const node = repo("aaa", [svc("server", { listens: [env(8081, "PORT")] })]);
+    const all3 = [node, posApp, backend, frontend];
+    const sel3 = { selected: ["aaa.server", "pos_app.metro", "backend.api", "frontend.web"] };
+
+    it("keeps 8081 for the listen other services point at, whatever the repo order", () => {
+      const p = plan(all3, sel3);
+      expect(p.status).toBe("ok");
+      expect(p.rows.find((r) => r.key === "frontend.web")).toMatchObject({ ports: { http: 8081 }, changedFrom: {} });
+      expect(p.rows.find((r) => r.key === "aaa.server")?.ports).toEqual({ http: 8082 });
+      expect(p.rows.find((r) => r.key === "pos_app.metro")?.ports).toEqual({ http: 8083 });
+      expect(p.rows.find((r) => r.key === "backend.api")?.env["CLIENT_URL"]).toBe("http://localhost:8081");
+      expect(p.moves).toEqual([
+        { key: "aaa.server.http", from: 8081, to: 8082, with: "frontend.web", inbound: 0 },
+        { key: "pos_app.metro.http", from: 8081, to: 8083, with: "frontend.web", inbound: 0 },
+      ]);
+    });
+
+    it("does not count a service's connects to itself", () => {
+      const self = repo("aaa", [svc("server", { listens: [env(8081, "PORT")], connects: [{ env: "SELF", to: "aaa.server", template: "${port}" }] })]);
+      const p = plan([self, posApp], { selected: ["aaa.server", "pos_app.metro"] });
+      expect(p.rows.map((r) => r.ports["http"])).toEqual([8081, 8082]);
+    });
+
+    it("always sets moves, empty when nothing moved", () => {
+      expect(plan([backend, frontend]).moves).toEqual([]);
+    });
+
+    it("skips a port an unresolved ?:N connect points at", () => {
+      const r = repo("z", [svc("w", { listens: [env(8081, "PORT")], connects: [{ env: "API", to: "?:8082", template: "${port}" }] })]);
+      const p = plan([r], { listening: [{ port: 8081, pid: 5, command: "node" }] });
+      expect(p.rows[0]?.ports).toEqual({ http: 8083 });
+    });
+
+    it("avoids the preferred port of an unselected service", () => {
+      const other = repo("other", [svc("api", { listens: [env(8082, "PORT")] })]);
+      const p = plan([frontend, other], { selected: ["frontend.web"], listening: [{ port: 8081, pid: 5, command: "node" }] });
+      expect(p.rows[0]?.ports).toEqual({ http: 8083 });
+    });
+
+    it("reports an external holder of a connect target as a move with inbound and pid", () => {
+      const p = plan([backend, frontend], { selected: ["backend.api", "frontend.web"], listening: [{ port: 8000, pid: 31, command: "python" }] });
+      expect(p.moves).toEqual([{ key: "backend.api.http", from: 8000, to: 8001, with: "external pid 31 (python)", pid: 31, inbound: 1 }]);
+    });
+
+    it("puts the holder's pid on a conflict with an external process, not on one with a service", () => {
+      const ext = plan([reel], { listening: [{ port: 1421, pid: 900, command: "vite" }] });
+      expect(ext.conflicts[0]).toMatchObject({ key: "reel.gui.hmr", pid: 900 });
+      expect(plan([reel, pos2]).conflicts[0]?.pid).toBeUndefined();
+    });
+
+    it("falls back to a reserved port when nothing else in the range is free", () => {
+      const r = repo("z", [svc("w", { listens: [env(8081, "PORT", "http")].map((l) => ({ ...l, range: [8082, 8084] as [number, number] })), connects: [{ env: "API", to: "?:8083", template: "${port}" }] })]);
+      const listening = [8081, 8082, 8084].map((port) => ({ port, pid: port, command: "node" }));
+      const p = plan([r], { listening });
+      expect(p.status).toBe("ok");
+      expect(p.rows[0]?.ports).toEqual({ http: 8083 });
+    });
+  });
 });

@@ -20,6 +20,10 @@ import { ForgeResolver } from "../vcs/forge/resolver.ts";
 import { registerProjectIconHandlers } from "./projectIcon.ts";
 import { loadProjectRepos, registerRunProfileHandlers } from "./run.ts";
 import { sweepAttachments } from "../workspace/attachments.ts";
+import { createMemoryImageBlobs, type ImageBlobs } from "../workspace/imageBlobs.ts";
+import type { PushService } from "../push/service.ts";
+import { registerIssuesHandlers } from "./issues.ts";
+import { registerPushHandlers } from "./push.ts";
 import { registerPrHandlers } from "./pr.ts";
 import { AgentTokenStore } from "./agentTickets.ts";
 import { registerAgentHandlers } from "./agent.ts";
@@ -43,7 +47,11 @@ import { ClientTokenStore } from "./clientTokens.ts";
 import { createHttpHandler } from "./http.ts";
 import { ALLOWED_HOSTS_ENV, createHostPolicy, hostRefusal, parseAllowedHosts, relayOriginOf } from "./hostOrigin.ts";
 import { PairingCodes, safeEqual } from "./pairing.ts";
+import { registerPortHandlers } from "./ports.ts";
+import { PreviewProxy } from "./previewProxy.ts";
 import { registerRunStackHandlers } from "./runStack.ts";
+import { RunCheckouts } from "../run/checkouts.ts";
+import { WorktreeManager } from "../vcs/worktrees.ts";
 import { registerVcsHandlers } from "./vcs.ts";
 import { createWorkspaceServices, registerWorkspaceHandlers, type WorkspaceServices } from "./workspace.ts";
 import { threadCwdResolver } from "./threadCwd.ts";
@@ -97,12 +105,17 @@ export interface ServerDeps {
   runUpdate?: EnvDeps["runUpdate"];
   /** R10: forge detection shared with PR watch; a GitHub-only resolver when omitted */
   forges?: ForgeResolver;
+  push?: PushService;
   /** R17: per-device tokens; in memory unless config.settingsPath says where clients.json lives */
   clientTokens?: ClientTokenStore;
   /** R18: extra Host names to answer to; default: TIDE_ALLOWED_HOSTS from the environment */
   allowedHosts?: string[];
   /** R17: LAN discovery over mDNS; tests hand in fake sockets */
   discovery?: { socketFactory?: MdnsSocketFactory; browse?: (timeoutMs: number) => Promise<DiscoveredPeer[]> };
+  /** content-addressed store for `images.upload`; shared with Engine and ProviderReactor */
+  imageBlobs?: Pick<ImageBlobs, "put">;
+  /** the app's worktree manager: run-only checkouts share its per-repo `git worktree` lock */
+  worktrees?: WorktreeManager;
 }
 
 export interface ServerHandle {
@@ -163,7 +176,11 @@ export async function startServer(deps: ServerDeps): Promise<ServerHandle> {
     ...(responder !== undefined ? { discovery: { advertising: responder.enabled } } : {}),
   });
 
+  const previewProxy = new PreviewProxy(() => boundPort);
   const router = new RpcRouter();
+  router.register("preview.ticket", async ({ port }, { clientId }) =>
+    previewProxy.issue(port, clientId === undefined ? undefined : { clientId }),
+  );
   // R19: the level is read per call, so a change from the owner reaches already open sockets; a
   // device unknown to the store (revoked mid-call) gets the narrowest level
   router.guard((method, params, ctx) =>
@@ -216,6 +233,8 @@ export async function startServer(deps: ServerDeps): Promise<ServerHandle> {
   registerSearchHandlers(router, { engine });
   registerUsageHandlers(router, { engine, settings, store, tideHome: config.tideHome, dataDir: config.dataDir });
   registerPrHandlers(router, { engine, forges });
+  registerIssuesHandlers(router, { engine, forges });
+  registerPushHandlers(router, deps.push);
   const cwdFor = threadCwdResolver(engine);
   registerAgentHandlers(router, { engine, cwdFor, registry, providerDefaults: () => settings.get().providerDefaults });
   registerAgentThreadHandlers(router, {
@@ -235,9 +254,17 @@ export async function startServer(deps: ServerDeps): Promise<ServerHandle> {
   });
   const workspace = deps.workspace ?? createWorkspaceServices({ engine });
   const ownsWorkspace = deps.workspace === undefined;
-  registerWorkspaceHandlers(router, workspace);
+  registerWorkspaceHandlers(router, workspace, { imageBlobs: deps.imageBlobs ?? createMemoryImageBlobs() });
   const runProfileDeps = { engine, registry, settings, tideHome: config.tideHome };
-  const runStack = registerRunStackHandlers(router, { engine, workspace, profilesFor: (projectId, rootPath) => loadProjectRepos(runProfileDeps, projectId, rootPath) });
+  const runCheckouts = new RunCheckouts({ model: () => engine.getModel(), tideHome: config.tideHome, worktrees: deps.worktrees ?? new WorktreeManager({ tideHome: config.tideHome }) });
+  const runStack = registerRunStackHandlers(router, {
+    engine,
+    workspace,
+    profilesFor: (projectId, paths) => loadProjectRepos(runProfileDeps, projectId, paths),
+    checkouts: runCheckouts,
+    serverPort: () => boundPort,
+  });
+  registerPortHandlers(router, { engine, ports: workspace.ports, ptys: workspace.ptys, supervisor: runStack });
   registerProjectIconHandlers(router, { engine });
   registerRunProfileHandlers(router, runProfileDeps);
   // no-worktree threads write attachments into the project root; drop upload dirs older than 30 days
@@ -259,6 +286,7 @@ export async function startServer(deps: ServerDeps): Promise<ServerHandle> {
     createHttpHandler({
       config,
       tickets,
+      previewProxy,
       pairing,
       clientTokens,
       remote,

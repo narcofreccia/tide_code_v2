@@ -34,14 +34,15 @@ import { instanceIdOf, SessionDirectory, threadCwd } from "./provider/sessions.t
 import { Scheduler } from "./scheduling/scheduler.ts";
 import { startRelayClient, type RelayClient } from "./relay/client.ts";
 import { SettingsStore } from "./settings.ts";
+import { PushService } from "./push/service.ts";
+import { PushReactor } from "./push/reactor.ts";
 import { startServer, type ServerDeps, type ServerHandle } from "./rpc/server.ts";
 import { PairingCodes } from "./rpc/pairing.ts";
 import { ClientTokenStore } from "./rpc/clientTokens.ts";
 import { localHostFor } from "./rpc/remote.ts";
 import { loopbackTrust } from "./loopback.ts";
 import { createWorkspaceServices, type WorkspaceServices } from "./rpc/workspace.ts";
-import { createImageBlobs } from "./workspace/imageBlobs.ts";
-import { inlineImages } from "./provider/turnImages.ts";
+import { createImageBlobs, createMemoryImageBlobs } from "./workspace/imageBlobs.ts";
 import { join } from "node:path";
 import { CheckpointService } from "./vcs/checkpoints.ts";
 import { Gh, type GhLike } from "./vcs/gh.ts";
@@ -151,11 +152,12 @@ export async function createApp(options: AppOptions): Promise<App> {
     log(`[tide-boot] ${msg}`);
   };
   // R24: pasted image bytes go to files, the events keep a sha-256 reference
-  // (an in-memory server — tests — has no data dir: images stay inline)
-  const imageBlobs = config.dataDir === ":memory:" ? undefined : createImageBlobs(join(config.dataDir, "images"), log);
+  // (an in-memory server — tests — keeps inline images on events and backs `images.upload` in memory)
+  const diskImageBlobs = config.dataDir === ":memory:" ? undefined : createImageBlobs(join(config.dataDir, "images"), log);
+  const imageBlobs = diskImageBlobs ?? createMemoryImageBlobs(log);
   const engine = new Engine({
     store,
-    ...(imageBlobs !== undefined ? { imageBlobs } : {}),
+    ...(diskImageBlobs !== undefined ? { imageBlobs: diskImageBlobs } : {}),
     defaults: () => deciderDefaults(settings, registry),
     log: (msg) => log(msg),
     onBootProgress: reportBoot,
@@ -242,9 +244,9 @@ export async function createApp(options: AppOptions): Promise<App> {
     beforeSettle: () => quotas.measureNow(),
     imagesFor: (threadId, turnId) => {
       const images = imagesOf(store, threadId, turnId);
-      return imageBlobs !== undefined ? imageBlobs.load(images) : inlineImages(images);
+      return imageBlobs.load(images);
     },
-    ...(imageBlobs !== undefined ? { loadImages: (images: readonly StoredImage[] | undefined) => imageBlobs.load(images) } : {}),
+    loadImages: (images: readonly StoredImage[] | undefined) => imageBlobs.load(images),
     onCommands: (threadId, list) => {
       const model = engine.getModel();
       const thread = model.threads[threadId];
@@ -334,6 +336,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   scheduler.start();
 
   const pairing = new PairingCodes();
+  const push = new PushService({ dataDir: config.dataDir });
   // R17: per-device tokens beside settings.json (in memory for `--data :memory:`)
   const clientTokens = new ClientTokenStore({ ...(config.settingsPath === undefined ? {} : { path: ClientTokenStore.pathFor(config.settingsPath) }), log });
   const server =
@@ -355,10 +358,14 @@ export async function createApp(options: AppOptions): Promise<App> {
           clientTokens,
           relayState: () => relay?.state(),
           forges,
+          push,
+          imageBlobs,
+          worktrees,
           ...(options.gh !== undefined ? { gh: options.gh } : {}),
           ...(options.discovery !== undefined ? { discovery: options.discovery } : {}),
           config: { ...config, environmentId },
         });
+  const pushReactor = new PushReactor({ engine, push, log });
   // provider sessions on this machine reach the server over loopback, whatever the bind address
   // R19: with a certificate the loopback calls are wss/https and trust that certificate
   const tlsCert = config.tls?.certPath;
@@ -416,6 +423,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       scheduler.stop();
       relay?.stop();
       prWatch.stop();
+      pushReactor.close();
       await server?.close();
 
       // 2. whatever is mid-flight is asked to stop and then settled, so a restart finds a

@@ -1,14 +1,16 @@
 import { access, realpath as fsRealpath } from "node:fs/promises";
 import { join } from "node:path";
-import type { PtyChunk, ReadModel, RunPlan, RunPlanRow, RunRepo, RunServiceKind, RunServiceStatus, RunSession, RunSessionChunk } from "@tide/contracts";
+import type { PtyChunk, ReadModel, RunCheckout, RunCheckoutAt, RunPlan, RunPlanRow, RunRepo, RunServiceKind, RunServiceStatus, RunSession, RunSessionChunk, RunSwitch } from "@tide/contracts";
 import { RpcException } from "../rpc/router.ts";
 import { within, type PortLister } from "../workspace/ports.ts";
 import { killProcessTree, type TreeSignal } from "../workspace/pty/killTree.ts";
 import type { PtyManager } from "../workspace/pty/manager.ts";
 import { provisionWorktree } from "../vcs/worktreeInclude.ts";
+import type { CheckoutResolver, ResolvedCheckouts, RunWorktree } from "./checkouts.ts";
 import { ANSI, exitReason, isFailedExit } from "./exitReason.ts";
 import { lanHost } from "./lanHost.ts";
 import { planStack } from "./plan.ts";
+import { projectRepos } from "./profiles.ts";
 
 export interface RunTimings {
   /** port readiness poll */
@@ -27,8 +29,10 @@ export const RUN_TIMINGS: RunTimings = { pollMs: 1000, readyTimeoutMs: 60_000, n
 export interface RunSupervisorDeps {
   ptys: Pick<PtyManager, "create" | "attach" | "pidOf" | "alive" | "stop">;
   ports: Pick<PortLister, "list" | "listeners">;
-  /** the project's stack repos with their profiles (run/profiles.ts); `rootPath` swaps the root repo's path (a worktree) */
-  profilesFor(projectId: string, rootPath?: string): Promise<RunRepo[]>;
+  /** the project's stack repos with their profiles (run/profiles.ts); `paths`: repoId → another checkout of that repo */
+  profilesFor(projectId: string, paths?: Record<string, string>): Promise<RunRepo[]>;
+  /** where each stack repo runs from (run/checkouts.ts); without it the root follows the thread's worktree */
+  checkouts?: CheckoutResolver;
   model(): ReadModel;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -51,6 +55,8 @@ export interface PlanOptions {
   threadId?: string;
   selected?: string[];
   pins?: Record<string, number>;
+  /** repoId → checkout, instead of the stored `project.runStack.checkouts` */
+  checkouts?: Record<string, RunCheckout>;
 }
 
 const PORT_TAKEN = /Port \d+ is in use|EADDRINUSE|address already in use/i;
@@ -59,8 +65,9 @@ const TAIL_BYTES = 8192;
 const JS_KINDS = new Set<RunServiceKind>(["vite", "tauri", "expo", "node"]);
 const PY_KINDS = new Set<RunServiceKind>(["uvicorn", "worker"]);
 export const DEPS_MISSING = "dependencies missing in this worktree — run the install step (e.g. npm install) there first";
+const LAUNCHED = new Set<RunServiceStatus["state"]>(["starting", "ready", "running"]);
 
-type Worktree = NonNullable<RunSession["worktree"]>;
+type Worktree = RunWorktree;
 
 const defaultExists = (path: string): Promise<boolean> => access(path).then(
   () => true,
@@ -136,7 +143,17 @@ export class RunSupervisor {
   // ---- planning ----
 
   async plan(projectId: string, options: PlanOptions = {}): Promise<RunPlan> {
-    return (await this.#plan(projectId, options, this.#worktreeOf(projectId, options.threadId))).plan;
+    return (await this.#plan(projectId, options, await this.#resolve(projectId, options, false))).plan;
+  }
+
+  /** Which checkout every repo runs from; `create` makes missing run-only worktrees (start). */
+  async #resolve(projectId: string, options: PlanOptions, create: boolean): Promise<ResolvedCheckouts> {
+    const worktree = this.#worktreeOf(projectId, options.threadId);
+    if (this.#deps.checkouts !== undefined) {
+      return this.#deps.checkouts.resolve(projectId, options.threadId, { create, ...(options.checkouts !== undefined ? { override: options.checkouts } : {}) });
+    }
+    const checkouts = worktree === undefined ? {} : { root: { path: worktree.path, ...(worktree.branch !== undefined ? { branch: worktree.branch } : {}) } };
+    return { checkouts, ...(worktree !== undefined ? { worktree } : {}), warnings: [] };
   }
 
   /** The thread's worktree when it has one; a thread outside the project is `invalid-params`. */
@@ -150,22 +167,28 @@ export class RunSupervisor {
     return { threadId, path: thread.worktreePath, ...(thread.branch !== undefined ? { branch: thread.branch } : {}) };
   }
 
-  async #plan(projectId: string, options: PlanOptions, worktree: Worktree | undefined): Promise<{ plan: RunPlan; repos: RunRepo[] }> {
-    const project = this.#deps.model().projects[projectId];
+  async #plan(projectId: string, options: PlanOptions, at: ResolvedCheckouts): Promise<{ plan: RunPlan; repos: RunRepo[] }> {
+    const model = this.#deps.model();
+    const project = model.projects[projectId];
     if (project === undefined) throw new RpcException("not-found", `unknown project ${projectId}`);
-    const repos = await this.#deps.profilesFor(projectId, worktree?.path);
+    const paths = Object.fromEntries(Object.entries(at.checkouts).map(([repoId, c]) => [repoId, c.path]));
+    const repos = await this.#deps.profilesFor(projectId, Object.keys(paths).length > 0 ? paths : undefined);
     const listening = await this.#deps.ports.listeners({ fresh: true });
     await this.#markExternal(projectId, repos, listening);
 
-    const selected =
+    const asked =
       options.selected ??
       project.runStack?.selected ??
       repos.flatMap((r) => (r.error === undefined ? (r.profile?.services ?? []).filter((s) => s.default !== false).map((s) => `${r.repoKey}.${s.id}`) : []));
     const pins = { ...(options.pins ?? project.runStack?.pins ?? {}) };
     const ownPorts = new Set<number>();
     const run = this.#runs.get(projectId);
+    // every plan covers what is already up: the session's plan stays whole after a start of one
+    // service, and a repo whose checkout changes switches with all of its live services
+    const selected = [...asked];
     for (const [key, status] of Object.entries(run?.session.services ?? {})) {
       if (!LIVE.has(status.state)) continue;
+      if (LAUNCHED.has(status.state) && !selected.includes(key)) selected.push(key);
       for (const [listen, port] of Object.entries(status.ports)) {
         ownPorts.add(port);
         // a running service keeps its port: pinned ports are claimed before movable ones
@@ -173,18 +196,16 @@ export class RunSupervisor {
       }
     }
     const plan = planStack({ repos, selected, pins, listening, ownPorts, host: (this.#deps.host ?? lanHost)(), now: this.#now() });
-    if (worktree !== undefined) {
-      plan.rootPath = worktree.path;
-      if (worktree.branch !== undefined) plan.rootBranch = worktree.branch;
+    const root = at.checkouts["root"];
+    if (root !== undefined) {
+      plan.rootPath = root.path;
+      if (root.branch !== undefined) plan.rootBranch = root.branch;
     }
-    // one session per project: a stack running from another checkout of the root repo must stop first
-    const launched = run !== undefined && Object.values(run.session.services).some((s) => s.state === "starting" || s.state === "ready" || s.state === "running");
-    if (launched && run.session.worktree?.path !== worktree?.path) {
-      const from = run.session.worktree === undefined ? "main checkout" : (run.session.worktree.branch ?? run.session.worktree.path);
-      const rootKey = repos.find((r) => r.repoId === "root")?.repoKey ?? "root";
-      plan.conflicts.push({ key: `${rootKey}.*`, port: 0, with: from, reason: `stack already running from ${from}; stop it first` });
-      plan.status = "blocked";
-    }
+    if (Object.keys(at.checkouts).length > 0) plan.checkouts = structuredClone(at.checkouts);
+    plan.warnings.push(...at.warnings);
+    // one session per project: a repo whose live services run from another checkout restarts there, same ports
+    const switches = run === undefined ? [] : switchesOf(run.session, plan, projectRepos(model, projectId) ?? []);
+    if (switches.length > 0) plan.switches = switches;
     return { plan, repos };
   }
 
@@ -201,21 +222,30 @@ export class RunSupervisor {
   // ---- lifecycle ----
 
   async start(projectId: string, options: PlanOptions & { force?: boolean } = {}): Promise<RunSession> {
-    const worktree = this.#worktreeOf(projectId, options.threadId);
-    const { plan, repos } = await this.#plan(projectId, options, worktree);
+    const at = await this.#resolve(projectId, options, true);
+    const { plan, repos } = await this.#plan(projectId, options, at);
     if (plan.status === "blocked" && options.force !== true) {
       throw new RpcException("conflict", `the stack is blocked: ${plan.conflicts.map((c) => c.reason).join("; ")}`, { conflicts: plan.conflicts });
     }
-    // a worktree made before its `.worktreeinclude` (or missing a file since) gets it now; never blocks
-    if (worktree !== undefined) await this.#provision(this.#deps.model().projects[projectId]?.rootPath, worktree.path);
+    // a checkout made before its `.worktreeinclude` (or missing a file since) gets it now; never blocks
+    const mains = new Map((projectRepos(this.#deps.model(), projectId) ?? []).map((r) => [r.repoId, r.path]));
+    for (const [repoId, c] of Object.entries(at.checkouts)) await this.#provision(mains.get(repoId), c.path);
     const run = this.#ensure(projectId);
+    // a switched repo's services stop before their rows launch from the new checkout
+    const switched = new Set<string>();
+    for (const sw of plan.switches ?? []) {
+      await this.#track(Promise.all(sw.keys.map((k) => this.#stopOne(projectId, run, k))));
+      for (const k of sw.keys) switched.add(k);
+    }
     run.session.plan = plan;
-    if (worktree !== undefined) run.session.worktree = worktree;
+    if (at.worktree !== undefined) run.session.worktree = at.worktree;
     else delete run.session.worktree;
+    if (plan.checkouts !== undefined) run.session.checkouts = structuredClone(plan.checkouts);
+    else delete run.session.checkouts;
     for (const row of plan.rows) {
       if (row.blocked !== undefined) continue;
       const state = run.session.services[row.key]?.state;
-      if (state !== undefined && LIVE.has(state)) continue;
+      if (!switched.has(row.key) && state !== undefined && LIVE.has(state)) continue;
       this.#launch(projectId, run, row, this.#kindOf(repos, row.key));
     }
     return structuredClone(run.session);
@@ -236,8 +266,9 @@ export class RunSupervisor {
     const previous = run?.session.plan;
     if (run === undefined || previous === undefined) throw new RpcException("not-found", `no run session for ${projectId}`);
     if (run.session.services[key] !== undefined) await this.#stopOne(projectId, run, key);
-    // the restart stays on the checkout the session runs from
-    const { plan, repos } = await this.#plan(projectId, { selected: previous.rows.map((r) => r.key) }, run.session.worktree);
+    // the restart stays on the checkouts the session runs from
+    const at: ResolvedCheckouts = { checkouts: structuredClone(run.session.checkouts ?? {}), ...(run.session.worktree !== undefined ? { worktree: run.session.worktree } : {}), warnings: [] };
+    const { plan, repos } = await this.#plan(projectId, { selected: previous.rows.map((r) => r.key) }, at);
     const row = plan.rows.find((r) => r.key === key);
     if (row === undefined) throw new RpcException("not-found", `${key} is not in the stack`);
     if (row.blocked !== undefined) throw new RpcException("conflict", row.blocked);
@@ -246,6 +277,7 @@ export class RunSupervisor {
     return structuredClone(run.session);
   }
 
+  /** Detached snapshot for readers, including project port attribution. */
   get(projectId: string): RunSession | undefined {
     const run = this.#runs.get(projectId);
     return run === undefined ? undefined : structuredClone(run.session);
@@ -506,10 +538,10 @@ export class RunSupervisor {
     this.#set(projectId, run, key, base);
   }
 
-  /** A root-repo service that died at once in a worktree without `node_modules` / a venv: say so. */
+  /** A service that died at once in a checkout other than its repo's main path, without `node_modules` / a venv: say so. */
   async #hintDeps(projectId: string, run: ProjectRun, svc: Svc, epoch: number, reason: string): Promise<void> {
-    const worktree = run.session.worktree;
-    if (worktree === undefined || svc.row.repoId !== "root" || svc.kind === undefined) return;
+    const worktree = run.session.checkouts?.[svc.row.repoId];
+    if (worktree === undefined || svc.kind === undefined) return;
     const names = JS_KINDS.has(svc.kind) ? ["node_modules"] : PY_KINDS.has(svc.kind) ? ["venv", ".venv"] : [];
     if (names.length === 0) return;
     const exists = this.#deps.exists ?? defaultExists;
@@ -587,4 +619,26 @@ export class RunSupervisor {
       this.#set(projectId, run, key, { state: "external", pid: hit.pid, ports: hit.ports, since: this.#now() });
     }
   }
+}
+
+/**
+ * Repos whose launched services (not `external`) run from another directory than the new plan puts them in:
+ * each becomes one switch, with the session's checkout (or the main path) as `from`.
+ */
+function switchesOf(session: RunSession, plan: RunPlan, mains: { repoId: string; path: string }[]): RunSwitch[] {
+  const before = new Map((session.plan?.rows ?? []).map((r) => [r.key, r]));
+  const byRepo = new Map<string, string[]>();
+  for (const row of plan.rows) {
+    const state = session.services[row.key]?.state;
+    const old = before.get(row.key);
+    if (state === undefined || !LAUNCHED.has(state) || old === undefined || old.cwd === row.cwd) continue;
+    byRepo.set(row.repoId, [...(byRepo.get(row.repoId) ?? []), row.key]);
+  }
+  const main = (repoId: string): RunCheckoutAt => ({ path: mains.find((m) => m.repoId === repoId)?.path ?? "" });
+  return [...byRepo].map(([repoId, keys]) => ({
+    repoId,
+    from: session.checkouts?.[repoId] ?? main(repoId),
+    to: plan.checkouts?.[repoId] ?? main(repoId),
+    keys,
+  }));
 }

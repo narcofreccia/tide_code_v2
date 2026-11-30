@@ -21,6 +21,7 @@ import { ThreadTags } from "./ThreadTags.tsx";
 import { ProjectExperts } from "./ProjectExperts.tsx";
 import { ProjectAutomations } from "./ProjectAutomations.tsx";
 import { ProjectRun } from "./ProjectRun.tsx";
+import { ProjectPorts } from "./ProjectPorts.tsx";
 import { RepoMachines } from "./RepoMachines.tsx";
 import { groupPrs, groupRecent, groupTotals } from "./groupStats.ts";
 import styles from "./MissionControl.module.css";
@@ -138,6 +139,7 @@ export function ProjectCard({ project }: { project: Project }) {
           </Pill>
         ) : null}
         <span className={styles.pushRight} />
+        <ProjectPorts projectId={project.id} />
         <ProjectRun projectId={project.id} />
         <Button variant="quiet" onClick={() => setLinksProject(project.id)} title="Linked repositories">
           {links.length === 0 ? "Link a repo" : `Links · ${links.length}`}

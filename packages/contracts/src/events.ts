@@ -1,5 +1,5 @@
 import { Type, type Static } from "typebox";
-import { Activity, ApprovalDecision, CheckpointStats, ExpertsFinding, ExpertsMessage, ExpertsPhase, ExpertsSession, Handoff, StoredImage, Limited, MergeStrategy, Message, Project, ProjectLink, ProposedPlan, ProviderKind, PullRequest, Quota, QuotaScope, QuotaState, RateLimit, ScheduledTask, SettleReason, Thread, Triage, Turn, TurnUsage, HandoffJudge, Verdict, ProjectIcon, RunStack, RepoIdentity } from "./domain.ts";
+import { Activity, ApprovalDecision, BoardColumn, CheckpointStats, ExpertsFinding, ExpertsMessage, ExpertsPhase, ExpertsSession, Handoff, StoredImage, Limited, MergeStrategy, Message, Project, ProjectLink, ProposedPlan, ProviderKind, PullRequest, Quota, QuotaScope, QuotaState, RateLimit, ScheduledTask, SettleReason, Thread, Triage, Turn, TurnUsage, HandoffJudge, Verdict, ProjectIcon, RunStack, RepoIdentity } from "./domain.ts";
 
 // Events = persisted facts. Payloads are self-contained so the projector
 // never needs to look anything up outside the event.
@@ -254,6 +254,7 @@ export const ThreadLimitedEvt = evt("thread.limited", { threadId: Type.String(),
 export const ThreadLimitPolicyChanged = evt("thread.limit-policy-changed", { threadId: Type.String(), resume: Limited.properties.resume, at: Type.Number() });
 export const ThreadSettled = evt("thread.settled", { threadId: Type.String(), reason: SettleReason, at: Type.Number() });
 export const ThreadUnsettled = evt("thread.unsettled", { threadId: Type.String(), at: Type.Number() });
+export const ThreadBoardChanged = evt("thread.board.changed", { threadId: Type.String(), column: Type.Union([BoardColumn, Type.Null()]), at: Type.Number() });
 export const ThreadSnoozed = evt("thread.snoozed", { threadId: Type.String(), until: Type.Number(), at: Type.Number() });
 /** limited / snoozed cleared (a continuation turn, when asked, rides along as its own turn.requested) */
 export const ThreadResumed = evt("thread.resumed", { threadId: Type.String(), at: Type.Number() });
@@ -311,7 +312,7 @@ export const DomainEvent = Type.Union([
   TurnSteered, TurnSteerFellBack, TurnEdited, TurnsReordered,
   HandoffRecorded, HandoffDeliveredEvt, HandoffRefined, JudgeRecorded,
   RollbackRequested, RollbackCompleted, RollbackFailed,
-  ThreadLimitedEvt, ThreadLimitPolicyChanged, ThreadSnoozed, ThreadResumed, PrWatchChanged, ThreadSettled, ThreadUnsettled,
+  ThreadLimitedEvt, ThreadLimitPolicyChanged, ThreadSnoozed, ThreadResumed, PrWatchChanged, ThreadSettled, ThreadUnsettled, ThreadBoardChanged,
   TaskCreated, TaskUpdated, TaskDeleted, TaskFired,
   UsageCorrected, QuotaChanged, QuotaLifted, QuotaMetered, TurnReleased,
 ]);

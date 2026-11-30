@@ -2,12 +2,16 @@ import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { RpcFrame, RunRepo } from "@tide/contracts";
+import type { RpcFrame, RunCheckoutInfo, RunRepo, RunSession } from "@tide/contracts";
 import { Engine } from "../orchestration/engine.ts";
 import { openEventStore } from "../orchestration/store.ts";
 import { PortLister } from "../workspace/ports.ts";
 import { fakeBackend } from "../workspace/pty/fakeBackend.ts";
 import { PtyManager } from "../workspace/pty/index.ts";
+import { RunCheckouts } from "../run/checkouts.ts";
+import { Git } from "../vcs/git.ts";
+import { GIT_TEST_ENV } from "../vcs/testing/tempRepo.ts";
+import { WorktreeManager } from "../vcs/worktrees.ts";
 import { RpcRouter } from "./router.ts";
 import { registerRunStackHandlers } from "./runStack.ts";
 import { createWorkspaceServices, registerWorkspaceHandlers } from "./workspace.ts";
@@ -17,7 +21,7 @@ afterEach(async () => {
   while (cleanups.length > 0) await cleanups.pop()?.();
 });
 
-async function setup(repos: (root: string) => RunRepo[] = () => []) {
+async function setup(repos: (root: string) => RunRepo[] = () => [], opts: { git?: boolean } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "tide-run-rpc-"));
   const root = join(dir, "app");
   await mkdir(join(root, "web"), { recursive: true });
@@ -32,7 +36,15 @@ async function setup(repos: (root: string) => RunRepo[] = () => []) {
   cleanups.push(() => workspace.close());
   const router = new RpcRouter();
   registerWorkspaceHandlers(router, workspace);
-  const supervisor = registerRunStackHandlers(router, { engine, workspace, profilesFor: async (_projectId, rootPath) => repos(rootPath ?? root) });
+  if (opts.git === true) {
+    const git = new Git(root, { env: GIT_TEST_ENV });
+    await git.run(["-c", "init.defaultBranch=main", "init", "-q"]);
+    await git.run(["commit", "-q", "--allow-empty", "-m", "init"]);
+  }
+  const tideHome = join(dir, "home");
+  const gitAt = (cwd: string): Git => new Git(cwd, { env: GIT_TEST_ENV });
+  const checkouts = new RunCheckouts({ model: () => engine.getModel(), tideHome, worktrees: new WorktreeManager({ tideHome, git: gitAt }), git: gitAt });
+  const supervisor = registerRunStackHandlers(router, { engine, workspace, checkouts, profilesFor: async (_projectId, paths) => repos(paths?.["root"] ?? root) });
   cleanups.push(() => supervisor.close());
   const created = (await engine.dispatch({ type: "project.create", title: "App", rootPath: root })).events[0]?.event;
   if (created?.type !== "project.created") throw new Error("expected project.created");
@@ -145,5 +157,32 @@ describe("rpc: run terminals and the run stack", () => {
     const foreign = await mkThread(other.project.id);
     expect((await call("run.plan", { projectId, threadId: foreign })).error?.code).toBe("invalid-params");
     expect((await call("run.start", { projectId, threadId: "nope" })).error?.code).toBe("invalid-params");
+  });
+
+  it("run.freePort: unknown project, bad port, nothing listening", async () => {
+    const { projectId, call } = await setup();
+    expect((await call("run.freePort", { projectId: "nope", port: 8081 })).error?.code).toBe("not-found");
+    expect((await call("run.freePort", { projectId, port: 0 })).error?.code).toBe("invalid-params");
+    expect((await call("run.freePort", { projectId, port: 8081 })).result).toEqual({ stopped: false });
+  });
+
+  it("lists a repo's checkouts and branches, removes a run checkout, and answers not-found for unknown ones", async () => {
+    const { root, dir, projectId, call } = await setup(() => [], { git: true });
+    await new Git(root, { env: GIT_TEST_ENV }).run(["branch", "feat"]);
+    const started = await call<RunSession>("run.start", { projectId, checkouts: { root: { kind: "branch", branch: "feat" } } });
+    expect(started.error).toBeUndefined();
+    const listed = await call<{ checkouts: RunCheckoutInfo[]; branches: string[] }>("run.checkouts.list", { projectId, repoId: "root" });
+    expect(listed.result?.checkouts.map((c) => c.kind)).toEqual(["main", "run"]);
+    expect([...(listed.result?.branches ?? [])].sort()).toEqual(["feat", "main"]);
+    const runPath = listed.result?.checkouts[1]?.path ?? "";
+    // a run terminal may open in a git worktree of a stack repo
+    expect((await call("pty.create", { ownerId: `run:${projectId}`, cwd: runPath, cols: 80, rows: 24 })).error).toBeUndefined();
+    expect((await call("run.checkouts.remove", { projectId, repoId: "root", path: root })).error?.code).toBe("invalid-params");
+    expect((await call("run.checkouts.remove", { projectId, repoId: "root", path: runPath })).result).toEqual({ ok: true });
+    expect((await call<{ checkouts: RunCheckoutInfo[] }>("run.checkouts.list", { projectId, repoId: "root" })).result?.checkouts.map((c) => c.kind)).toEqual(["main"]);
+
+    expect((await call("run.checkouts.list", { projectId: "nope", repoId: "root" })).error?.code).toBe("not-found");
+    expect((await call("run.checkouts.list", { projectId, repoId: "nope" })).error?.code).toBe("not-found");
+    expect((await call("run.checkouts.remove", { projectId, repoId: "nope", path: join(dir, "x") })).error?.code).toBe("not-found");
   });
 });

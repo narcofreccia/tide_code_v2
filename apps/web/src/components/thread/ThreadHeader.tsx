@@ -10,6 +10,7 @@ import { LimitedBadge, LineageChip, RollbackPill } from "./ThreadChips.tsx";
 import { DelegatedBy, DelegatesPopover } from "./Delegates.tsx";
 import { SideChatsPopover, selectSideChats } from "./SideChatsList.tsx";
 import { headerMenu } from "./headerMenu.ts";
+import { CompareChip } from "../compare/CompareChip.tsx";
 import { TeamStrip } from "./TeamStrip.tsx";
 import { ThreadTitle } from "./ThreadTitle.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -84,6 +85,7 @@ function hasChips(thread: Thread, delegates: number, held: boolean): boolean {
     thread.delegatedBy !== undefined ||
     delegates > 0 ||
     thread.forkedFrom !== undefined ||
+    thread.compareGroupId !== undefined ||
     thread.limited !== undefined ||
     (thread.rollback !== undefined && thread.rollback.status !== "done") ||
     (thread.rateLimit !== undefined && thread.rateLimit.status !== "ok")
@@ -192,6 +194,7 @@ export function ThreadHeader({ thread }: { thread: Thread }) {
           <DelegatesPopover threadId={thread.id} />
           <SideChatsPopover threadId={thread.id} />
           <LineageChip thread={thread} />
+          <CompareChip thread={thread} />
           <LimitedBadge thread={thread} />
           {held === undefined ? null : <QuotaChip view={held} />}
           <RollbackPill thread={thread} />

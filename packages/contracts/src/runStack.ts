@@ -94,6 +94,42 @@ export const RunRepo = Type.Object({
 });
 export type RunRepo = Static<typeof RunRepo>;
 
+/**
+ * Which checkout a stack repo runs from. `path`: an existing git worktree of that repo. `branch`: the
+ * checkout that has the branch, else a run-only worktree Tide makes for it on start.
+ */
+export const RunCheckout = Type.Union([
+  Type.Object({ kind: Type.Literal("path"), path: Type.String() }),
+  Type.Object({ kind: Type.Literal("branch"), branch: Type.String() }),
+]);
+export type RunCheckout = Static<typeof RunCheckout>;
+
+/** A resolved checkout: the directory a repo runs from and the branch checked out there. */
+export const RunCheckoutAt = Type.Object({ path: Type.String(), branch: Type.Optional(Type.String()) });
+export type RunCheckoutAt = Static<typeof RunCheckoutAt>;
+
+/** One row of a repo's checkout picker. */
+export const RunCheckoutInfo = Type.Object({
+  path: Type.String(),
+  branch: Type.Optional(Type.String()),
+  /** main: the repo's own path; thread: a Tide thread's worktree; run: a run-only worktree Tide made; worktree: any other */
+  kind: Type.Union([Type.Literal("main"), Type.Literal("thread"), Type.Literal("worktree"), Type.Literal("run")]),
+  threadId: Type.Optional(Type.String()),
+  /** the thread's title, for `thread` */
+  title: Type.Optional(Type.String()),
+});
+export type RunCheckoutInfo = Static<typeof RunCheckoutInfo>;
+
+/** A repo whose live services a start would stop and relaunch from another checkout (ports kept). */
+export const RunSwitch = Type.Object({
+  repoId: Type.String(),
+  from: RunCheckoutAt,
+  to: RunCheckoutAt,
+  /** the live service keys that restart */
+  keys: Type.Array(Type.String()),
+});
+export type RunSwitch = Static<typeof RunSwitch>;
+
 export const RunConflict = Type.Object({
   /** `<repoKey>.<serviceId>.<listen>` */
   key: Type.String(),
@@ -101,8 +137,24 @@ export const RunConflict = Type.Object({
   /** the other party: another service key, or "external pid N (command)" */
   with: Type.String(),
   reason: Type.String(),
+  /** the holder's pid when `with` is a process outside the stack (`run.freePort` can stop it) */
+  pid: Type.Optional(Type.Number()),
 });
 export type RunConflict = Static<typeof RunConflict>;
+
+/** A listen the plan moved off its preferred port. */
+export const RunMove = Type.Object({
+  /** `<repoKey>.<serviceId>.<listen>` */
+  key: Type.String(),
+  from: Type.Number(),
+  to: Type.Number(),
+  /** who holds `from`: another service key, or "external pid N (command)" */
+  with: Type.String(),
+  pid: Type.Optional(Type.Number()),
+  /** connects of other selected services that point at this listen; > 0 means URLs elsewhere follow the move */
+  inbound: Type.Number(),
+});
+export type RunMove = Static<typeof RunMove>;
 
 export const RunPlanRow = Type.Object({
   /** `<repoKey>.<serviceId>` */
@@ -132,8 +184,14 @@ export const RunPlan = Type.Object({
   /** root repo path the rows were planned against (a worktree when `threadId` was given) */
   rootPath: Type.Optional(Type.String()),
   rootBranch: Type.Optional(Type.String()),
+  /** repoId → where that repo's rows run, for every repo not on its main path */
+  checkouts: Type.Optional(Type.Record(Type.String(), RunCheckoutAt)),
+  /** repos whose running services this plan moves to another checkout */
+  switches: Type.Optional(Type.Array(RunSwitch)),
   rows: Type.Array(RunPlanRow),
   conflicts: Type.Array(RunConflict),
+  /** absent from a server older than the one-click start: the client then always shows the plan first */
+  moves: Type.Optional(Type.Array(RunMove)),
   warnings: Type.Array(Type.String()),
   /** LAN host used for `${host}` */
   host: Type.String(),
@@ -165,6 +223,8 @@ export const RunSession = Type.Object({
   startedAt: Type.Number(),
   /** when the root repo runs from a thread's worktree: that thread, its path and branch */
   worktree: Type.Optional(Type.Object({ threadId: Type.String(), path: Type.String(), branch: Type.Optional(Type.String()) })),
+  /** repoId → where that repo runs from, for every repo not on its main path (the root's entry mirrors `worktree`) */
+  checkouts: Type.Optional(Type.Record(Type.String(), RunCheckoutAt)),
   plan: Type.Optional(RunPlan),
   services: Type.Record(Type.String(), RunServiceStatus),
 });
@@ -176,5 +236,7 @@ export const RunStack = Type.Object({
   selected: Type.Array(Type.String()),
   /** `<repoKey>.<serviceId>.<listen>` → port */
   pins: Type.Record(Type.String(), Type.Number()),
+  /** repoId ("root" or a link id) → chosen checkout; absent: the root follows the thread's worktree, a linked repo runs from its path */
+  checkouts: Type.Optional(Type.Record(Type.String(), RunCheckout)),
 });
 export type RunStack = Static<typeof RunStack>;

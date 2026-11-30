@@ -63,6 +63,7 @@ export function aggregateIdOf(event: DomainEvent): string | null {
     case "thread.snoozed":
     case "thread.settled":
     case "thread.unsettled":
+    case "thread.board.changed":
     case "thread.resumed":
     case "pr.watch-changed":
     case "handoff.refined":

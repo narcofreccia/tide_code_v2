@@ -126,4 +126,22 @@ describe("TideConnection", () => {
     conn.close();
     expect(conn.status).toBe("closed");
   });
+
+  it("reports `message-too-large` instead of `connection lost` on close code 1009", async () => {
+    server.handler = (req, sock) => {
+      if (req.method === "server.info") sock.close(1009, "Max payload size exceeded");
+    };
+    const conn = connect();
+    await conn.connect();
+
+    const pending = conn.call("server.info", {});
+    await expect(pending).rejects.toMatchObject({
+      name: "RpcCallError",
+      code: "message-too-large",
+      message: "message too large for the connection",
+    });
+
+    await waitFor(() => conn.status === "open");
+    conn.close();
+  });
 });

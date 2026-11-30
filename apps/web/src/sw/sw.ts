@@ -10,12 +10,30 @@ interface FetchEventLike extends Event {
 interface ExtendableEventLike extends Event {
   waitUntil(promise: Promise<unknown>): void;
 }
+interface PushEventLike extends ExtendableEventLike {
+  data?: { json(): unknown; text(): string };
+}
+interface NotificationClickEventLike extends ExtendableEventLike {
+  notification: { close(): void; data?: { url?: string; threadId?: string } };
+}
+interface WindowClientLike {
+  url: string;
+  focus(): Promise<unknown>;
+  navigate?(url: string): Promise<unknown>;
+}
 interface WorkerScope {
   location: Location;
   skipWaiting(): Promise<void>;
-  clients: { claim(): Promise<void> };
+  registration: { showNotification(title: string, options?: NotificationOptions & { data?: unknown }): Promise<void> };
+  clients: {
+    claim(): Promise<void>;
+    matchAll(opts?: { type?: string; includeUncontrolled?: boolean }): Promise<WindowClientLike[]>;
+    openWindow(url: string): Promise<unknown>;
+  };
   addEventListener(type: "install" | "activate", fn: (e: ExtendableEventLike) => void): void;
   addEventListener(type: "fetch", fn: (e: FetchEventLike) => void): void;
+  addEventListener(type: "push", fn: (e: PushEventLike) => void): void;
+  addEventListener(type: "notificationclick", fn: (e: NotificationClickEventLike) => void): void;
 }
 
 const scope = self as unknown as WorkerScope;
@@ -68,5 +86,39 @@ scope.addEventListener("fetch", (event) => {
         const hit = await caches.match(request.mode === "navigate" ? "/" : request);
         return hit ?? Response.error();
       }),
+  );
+});
+
+scope.addEventListener("push", (event) => {
+  let payload: { title?: string; body?: string; tag?: string; url?: string; threadId?: string } = {};
+  if (event.data) {
+    try {
+      payload = (event.data.json() as typeof payload) ?? {};
+    } catch {
+      payload = { body: event.data.text() };
+    }
+  }
+  const title = payload.title || "Tide Code";
+  event.waitUntil(
+    scope.registration.showNotification(title, {
+      body: payload.body || "A thread needs your attention.",
+      ...(payload.tag !== undefined ? { tag: payload.tag } : {}),
+      data: { url: payload.url || "/", threadId: payload.threadId },
+    }),
+  );
+});
+
+scope.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = event.notification.data?.url || "/";
+  event.waitUntil(
+    scope.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if (new URL(client.url).origin === scope.location.origin) {
+          return client.focus().then(() => client.navigate?.(url));
+        }
+      }
+      return scope.clients.openWindow(url);
+    }),
   );
 });

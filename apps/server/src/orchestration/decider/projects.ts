@@ -103,7 +103,13 @@ export function decideProject(model: ReadModel, command: ProjectCommand, ctx: De
       for (const [key, port] of Object.entries(command.runStack.pins)) {
         if (!Number.isInteger(port) || port < 1 || port > 65535) return fail("invalid-command", `pin ${key}: port ${port} out of range`);
       }
-      return ok({ type: "project.runStack.changed", projectId: project.id, runStack: { selected, pins: command.runStack.pins }, updatedAt: ctx.now });
+      const checkouts = command.runStack.checkouts;
+      for (const [repoId, checkout] of Object.entries(checkouts ?? {})) {
+        if (repoId !== "root" && !(project.links ?? []).some((l) => l.id === repoId)) return fail("invalid-command", `checkout ${repoId}: no such repo in the stack`);
+        if ((checkout.kind === "path" ? checkout.path : checkout.branch).trim() === "") return fail("invalid-command", `checkout ${repoId}: empty ${checkout.kind}`);
+      }
+      const runStack = { selected, pins: command.runStack.pins, ...(checkouts !== undefined && Object.keys(checkouts).length > 0 ? { checkouts } : {}) };
+      return ok({ type: "project.runStack.changed", projectId: project.id, runStack, updatedAt: ctx.now });
     }
 
     case "project.link.update": {

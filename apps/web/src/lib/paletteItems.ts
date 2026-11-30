@@ -5,12 +5,13 @@ import { fuzzyRank } from "./fuzzy.ts";
 import { runOrToast } from "./dispatchOrToast.ts";
 import { providerIdOf } from "./vocab.ts";
 import { useServerSettings } from "../state/serverSettings.ts";
-import { SHORTCUTS, scopeApplies, shortcutKeys } from "./shortcuts.ts";
+import { SHORTCUTS, scopeApplies, shortcutKeys, stackLaunched, startRunStack } from "./shortcuts.ts";
 import { openThreadTerminal } from "./openInTerminal.ts";
 import { threadDeviceLimitOf } from "../state/deviceAccess.ts";
 import { copyThreadMarkdown, exportThreadMarkdown } from "./threadExport.ts";
 import { armFreshSession } from "../state/freshSession.ts";
 import { useUi } from "../state/ui.ts";
+import { openRunPanel, stopStack } from "../state/run.ts";
 import { showHowTideWorks } from "../components/shell/HowTideWorks.tsx";
 import {
   createThread,
@@ -199,7 +200,7 @@ function navigationItems(model: ReadModel): PaletteItem[] {
 }
 
 /** The palette never offers to open itself, and lists ⌘N as a project-scoped item. */
-const SURFACED_ELSEWHERE = new Set(["palette", "new-thread"]);
+const SURFACED_ELSEWHERE = new Set(["palette", "new-thread", "run-stack"]);
 
 /**
  * Runnable keyboard-map entries that apply right now; surface-owned ones (⌘↵, y/n)
@@ -218,6 +219,19 @@ function shortcutItems(): PaletteItem[] {
       s.run?.();
     },
   }));
+}
+
+/** Run stack, Stop stack (only while something is up or starting) and Open run panel, for the selected thread. */
+function runItems(thread: Thread): PaletteItem[] {
+  const keys = SHORTCUTS.find((s) => s.id === "run-stack");
+  const kbd = keys ? shortcutKeys(keys, useServerSettings.getState().settings.keybindings ?? {}) : "⌘⇧B";
+  return [
+    { id: "run:start", label: "Run stack", group: "Actions", kbd, run: () => startRunStack(thread.projectId, thread.id) },
+    ...(stackLaunched(thread.projectId)
+      ? [{ id: "run:stop", label: "Stop stack", group: "Actions" as const, run: () => void stopStack(thread.projectId) }]
+      : []),
+    { id: "run:panel", label: "Open run panel", group: "Actions", run: () => openRunPanel(thread.id) },
+  ];
 }
 
 /** Project-scoped actions; the palette only offers them when a project is in scope. */
@@ -288,6 +302,7 @@ export function buildPaletteItems({ model, selectedThreadId, selectedProjectId }
   return [
     ...(thread ? threadItems(model, thread) : []),
     ...(projectId !== undefined && model.projects[projectId] ? projectItems(model, projectId) : []),
+    ...(thread ? runItems(thread) : []),
     ...shortcutItems(),
     ...(canUndoSettle()
       ? [{ id: "action:undo-settle", label: "Undo settle", group: "Actions" as const, kbd: "⌘Z", run: () => void undoLastSettle() }]

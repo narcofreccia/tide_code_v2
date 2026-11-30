@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as runState from "../state/run.ts";
 import type { ReadModel } from "@tide/contracts";
 import { isFreshSessionArmed, useFreshSession } from "../state/freshSession.ts";
 import { buildPaletteItems, rankPaletteItems, type PaletteItem } from "./paletteItems.ts";
@@ -185,5 +186,39 @@ describe("rankPaletteItems recency", () => {
     item?.run();
     expect(isFreshSessionArmed("t1")).toBe(true);
     useFreshSession.setState({ armed: {} });
+  });
+});
+
+describe("run stack palette items", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    runState.useRun.setState({ sessions: {}, panelOpen: {} });
+  });
+
+  it("offers Run stack and Open run panel only with a thread, Stop only while up", () => {
+    const model = fixture();
+    const none = buildPaletteItems({ model, selectedThreadId: null }).map((i) => i.id);
+    expect(none).not.toContain("run:start");
+    expect(none).not.toContain("run:panel");
+    const items = buildPaletteItems({ model, selectedThreadId: "t1" });
+    expect(items.find((i) => i.id === "run:start")?.kbd).toBe("⌘⇧B");
+    expect(items.map((i) => i.id)).toEqual(expect.arrayContaining(["run:start", "run:panel"]));
+    expect(items.map((i) => i.id)).not.toContain("run:stop");
+    expect(items.map((i) => i.id)).not.toContain("shortcut:run-stack");
+
+    const quick = vi.spyOn(runState, "quickStart").mockResolvedValue("started");
+    items.find((i) => i.id === "run:start")?.run();
+    expect(quick).toHaveBeenCalledWith("p1", "t1");
+    items.find((i) => i.id === "run:panel")?.run();
+    expect(runState.useRun.getState().panelOpen["t1"]).toBe(true);
+  });
+
+  it("offers Stop stack when a service is up", () => {
+    const session = { services: [{ key: "web", state: "ready" }] } as unknown as Parameters<typeof runState.applyRunChunk>[0];
+    runState.useRun.setState({ sessions: { p1: session } });
+    const stop = vi.spyOn(runState, "stopStack").mockResolvedValue();
+    const items = buildPaletteItems({ model: fixture(), selectedThreadId: "t1" });
+    items.find((i) => i.id === "run:stop")?.run();
+    expect(stop).toHaveBeenCalledWith("p1");
   });
 });

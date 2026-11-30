@@ -46,6 +46,7 @@ function route(model: ReadModel, command: Command, ctx: DecideContext): DecideRe
     case "thread.archive":
     case "thread.unarchive":
     case "thread.delete":
+    case "thread.board.set":
     case "thread.triage":
     case "thread.limited":
     case "thread.limit-policy":

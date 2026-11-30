@@ -1,4 +1,4 @@
-import type { PrDetail, PullRequest } from "@tide/contracts";
+import type { Issue, IssueDetail, PrDetail, PullRequest } from "@tide/contracts";
 import type { PrCreateInput, PrMergeInput } from "../gh.ts";
 
 export type ForgeKind = "github";
@@ -31,6 +31,8 @@ export interface Forge {
   authStatus(): Promise<ForgeAuth>;
   /** the logged-in forge user (cached) */
   viewer(): Promise<string | undefined>;
+  issueList?(repoDir: string, opts: { state: "open" | "all"; assignee?: "@me" }): Promise<Issue[]>;
+  issueDetail?(repoDir: string, number: number): Promise<IssueDetail>;
   prList(repoDir: string, opts: { state: "open" | "all"; author?: "@me" }): Promise<PullRequest[]>;
   /** `ref` is a number, a branch or a PR URL; undefined when there is no such PR */
   prView(repoDir: string, ref: string): Promise<PullRequest | undefined>;

@@ -121,11 +121,14 @@ export {
   type PrReadinessLabel,
 } from "./prSelectors.ts";
 export {
+  checkoutLabel,
   isUp,
   previewPort,
+  previewTarget,
   runSummary,
   serviceKey,
   stackServices,
+  type PreviewTarget,
   type RunSummary,
   type StackService,
 } from "./runSelectors.ts";
@@ -162,3 +165,5 @@ export {
   type QuotaStatus,
   type QuotaView,
 } from "./quotaSelectors.ts";
+export { BOARD_COLUMNS, isBoardPinned, deriveBoardColumn, selectBoardColumns } from "./boardSelectors.ts";
+export { selectCompareGroup, selectCompareGroups, type CompareGroup } from "./compareSelectors.ts";

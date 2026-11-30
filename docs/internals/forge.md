@@ -77,6 +77,9 @@ Commands (all with `GH_PROMPT_DISABLED=1`):
   Projects whose origin is not on a forge are skipped silently; with an explicit `projectId` they
   fail.
 - `pr.detail`, `pr.diff` (`base`/`head` are the PR's branch names), `pr.comment`, `pr.review`.
+- `issues.list` — GitHub issues for every non-archived project (or the requested project), cached
+  for 60 s by project and state; `refresh` bypasses the cache. `issues.detail` returns one issue
+  with its comments. Both run through `GitHubForge` using `gh issue list` / `gh issue view`.
 - `pr.merge` — `deleteBranch` defaults to true. gh can fail after merging (deleting a branch a
   worktree has checked out), so the answer comes from a fresh `prView`: `{merged: true}` or
   `{merged: false, error}`. A linked thread gets `pr.update` at once (so it settles) and its watch

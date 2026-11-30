@@ -1,0 +1,5 @@
+.row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.pill { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok, #3fb950); flex: none; }
+.label { color: var(--muted); }
+.menu { display: flex; flex-direction: column; gap: 2px; min-width: 150px; }

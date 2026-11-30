@@ -76,7 +76,9 @@ fail loudly if the port is taken instead of drifting to another one the plan doe
 
 1. the `tide-run` block in `QUICKSTART.md` (last block wins);
 2. `<repo>/.tide/run.json` (written by Tide on every scan or edit; `.tide/` is already excluded
-   through `info/exclude`);
+   through `info/exclude`). When its manifest hash no longer matches and its `source` is `manifest`
+   (written by a scan, never edited), Tide rescans and overwrites it instead of reporting it stale;
+   `quickstart`, `model` and `user` profiles stay as they are and show as stale;
 3. a manifest scan (`package.json` scripts, `tauri.conf.json`, `pyproject.toml`, compose files...);
 4. optionally the text model, only when the user asks ("Ask the model" sends the manifests and the
    file tree to the configured text model).
@@ -90,7 +92,17 @@ place, or appends a `## Run with Tide` section (prose table plus block). It neve
 
 - Preferred ports are kept when free. A busy port (held by another selected service, or by an
   external process found with `lsof`) moves to the first free port in the listen's `range`, unless
-  pinned. Pins win; a pin that is busy is a conflict, not a silent move.
+  pinned. Pins win; a pin that is busy is a conflict, not a silent move. A conflict with an outside
+  process carries its `pid`.
+- Assignment order: fixed listens, then pinned ones, then movable ones by inbound connects (how many
+  other selected services' `connects` point at the listen; a target without a listen name means the
+  service's first listen; connects to itself do not count), most first, ties in service order. When
+  Vite, a Node server and Expo Metro all prefer 8081, the one the backend's `CLIENT_URL` names keeps it.
+- A moving listen first avoids reserved ports: those later listens want, the targets of unresolved
+  `?:<port>` connects on selected services, and the preferred ports of unselected services in the
+  loaded repos. When nothing else in its range is free it takes a reserved port anyway.
+- `moves[]` lists every moved listen: `key`, `from`, `to`, `with` (who holds `from`), `pid` when that
+  is an outside process, and `inbound`. `run.freePort` stops the holder so the next plan keeps `from`.
 - A moved port reaches the process three ways: an env var (`how: env`), a flag appended to the command
   (`how: flag`, plus `strictFlag`), or not at all (`how: fixed`, see limits).
 - `connects` env vars are re-rendered from the assigned ports so each service finds its peers.
@@ -107,13 +119,12 @@ project's own repo (the root) runs from it: root rows get their `cwd` under the 
 carries `rootPath`/`rootBranch`, and the session records `worktree {threadId, path, branch}` (restarts
 stay on it). Linked repos keep their paths. The worktree is a full checkout, so its own
 `QUICKSTART.md` or `.tide/run.json` wins; without either the main checkout's profile applies and
-nothing is copied. The `repoKey` is the main checkout's either way. A project has one session: while
-services run from one checkout, a plan from another adds a blocking `<rootRepoKey>.*` conflict
-("stack already running from <branch or main checkout>; stop it first") and `run.start` refuses
-with `conflict` unless forced. A fresh worktree usually has no `node_modules` or venv: a root
-service that exits within 5 s, with neither `node_modules` (vite/tauri/expo/node) nor
-`venv`/`.venv` (uvicorn/worker) in its cwd or the worktree root, fails with "dependencies missing in
-this worktree"; the Run panel offers the install command to copy. The panel and the plan dialog show
+nothing is copied. The `repoKey` is the main checkout's either way. A project has one session:
+while services run from one checkout, starting from another moves them (see Checkouts below) instead
+of refusing. A fresh worktree usually has no `node_modules` or venv: a service of any repo running
+from a checkout other than its main path that exits within 5 s, with neither `node_modules`
+(vite/tauri/expo/node) nor `venv`/`.venv` (uvicorn/worker) in its cwd or the checkout root, fails with
+"dependencies missing in this worktree"; the Run panel offers the install command to copy. The panel and the plan dialog show
 which checkout the root runs from as a branch pill.
 
 A fresh worktree also lacks gitignored build artifacts the dev build may need (sidecar binaries,
@@ -121,11 +132,56 @@ A fresh worktree also lacks gitignored build artifacts the dev build may need (s
 gitignore syntax, naming them. Every untracked file in the main checkout that matches a pattern
 and is also gitignored is copied into the worktree (`vcs/worktreeInclude.ts`); the main checkout's
 `.worktreeinclude` wins, a committed one in the worktree is the fallback. Copying runs right after
-`WorktreeManager` creates a thread's worktree and again on every `run.start` from a worktree, so a
+`WorktreeManager` creates a thread's worktree and again on every `run.start` for every repo not on its
+main path, so a
 worktree made before the file existed is filled on the next Start stack. It never overwrites a file
 already in the worktree, recreates symlinks as symlinks, keeps the file mode, and clones
 copy-on-write where the filesystem supports it (APFS, btrfs). Both calls are best-effort: a failure
 is logged and never blocks the worktree or the stack.
+
+## Checkouts
+
+Every stack repo (the root and each link) can run from a chosen checkout: `project.runStack.checkouts`
+maps a repoId (`"root"` or a link id) to `{kind:"path", path}` (an existing git worktree of that repo)
+or `{kind:"branch", branch}` (any local branch). `run.plan` / `run.start` take a `checkouts` override
+for one call. `run/checkouts.ts` resolves each repo, in order:
+
+1. an entry in the override, else in the stored choice;
+2. the root with no entry: the calling thread's worktree when it has one;
+3. the repo's main path.
+
+A `path` must be one of the repo's `git worktree list` entries whose directory still exists (compared
+by realpath); when it is gone the repo falls back to rule 2/3 with a warning ("<label>: checkout
+<path> is gone; using <default>"). A `branch` resolves to the worktree that has it checked out; with
+none, to a run-only worktree at `<TIDE_HOME>/run-worktrees/<projectSlug>/<repoKey>/<branchSlug>`.
+`run.plan` only reports that path with a warning ("a run checkout of <branch> is created on start");
+`run.start` makes it with `git worktree add <path> <branch>` (no new branch) on `WorktreeManager`'s
+per-repo lock, and provisions it with `.worktreeinclude` like any non-main checkout. A deleted branch
+falls back with a warning. A stale stored choice never fails a plan. The thread-worktree sweep
+(`vcs/recovery.ts`) only scans `<TIDE_HOME>/worktrees`, so run-only worktrees are never swept: they
+stay until `run.checkouts.remove`, which accepts only a path under `run-worktrees` registered to that
+repo (`invalid-params` otherwise), refuses with `conflict` while a launched service runs from it, and
+runs `git worktree remove` without `--force` (local changes: `conflict` with git's reason).
+
+The plan carries `checkouts` (repoId → `{path, branch}`, only repos not on their main path; `rootPath`
+/ `rootBranch` mirror the root's entry) and `switches`: each repo whose launched services
+(`starting`/`ready`/`running`; never `external`) run from another directory than the plan puts them
+in, with `from`, `to` and the service keys. On `run.start` each switch stops its keys, waits, and
+relaunches them from the new checkout on the ports they held (running services' ports are pinned
+before planning, so a switch is never a conflict with itself). Services of other repos keep running
+untouched. Every plan also covers the services already launched, whatever `selected` says: the
+session's plan stays whole after a start of one service, and a repo whose checkout changes moves with
+all of its live services (one checkout per repo). The session records `checkouts` (and `worktree`
+when the root runs from a thread's worktree); restarts stay on them. The root follows the calling
+thread when nothing is stored for it, so a client start that is not meant as a switch (one service,
+another repo's switch) sends `checkouts` that hold each running repo where the session runs it. `run.checkouts.list` feeds the picker: the repo's checkouts with
+`kind` `main`, `thread` (a thread's worktree, with `threadId` and `title`), `worktree` (any other) or
+`run` (made by Tide), and its local branches, most recently committed first. A run terminal
+(`pty.create` with `run:<projectId>`) may open inside the project, a linked repo, or any git worktree
+of either.
+
+Limit: every checkout shares the stack's single dev database, Redis and other services outside the
+repos, so branches with different migrations or data shapes are not isolated from each other.
 
 ## Exits and failure reasons
 
@@ -156,11 +212,27 @@ a fast fail; a readiness `timeout` is replaced by the exit reason when the proce
 | `run.profiles.scan` | rescan one repo (`useModel` to ask the text model), writes `.tide/run.json` |
 | `run.profiles.set` | save a user-edited profile (`source: "user"`) |
 | `run.quickstart.write` | write or replace the `tide-run` block and prose table in `QUICKSTART.md` |
-| `run.plan` | dry run: ports, rendered env, conflicts |
-| `run.start` | start the plan; `conflict` when blocked unless `force` |
+| `run.plan` | dry run: ports, rendered env, conflicts, checkouts and switches (`checkouts` overrides the stored choice) |
+| `run.start` | start the plan, moving switched repos to their new checkout; `conflict` when blocked unless `force` |
+| `run.checkouts.list` | one repo's checkouts (main, thread, worktree, run) and local branches |
+| `run.checkouts.remove` | remove a run-only worktree; `invalid-params` for any other path, `conflict` while in use or with local changes |
 | `run.stop` | stop one service (`key`) or all |
 | `run.restart` | restart one service |
+| `run.freePort` | stop whatever listens on `port`: a service of this project's stack via `run.stop`, an outside process with SIGTERM on its tree. `conflict` for the server itself, its port, or a server descendant outside every Tide terminal (a harness CLI). `{ stopped: false }` when nothing listens; it does not wait for the port to free |
 | `run.subscribe` | stream: snapshot, then one chunk per service change |
 
 Command: `project.runStack.set`. UI: Mission Control chip, Settings > Projects > Run, the Run panel in
 the workbench Preview tab.
+
+## Live Project Ports
+
+`ports.project` returns the current listeners attributed to a project. `ports.subscribe` sends an
+initial snapshot and then emits changed snapshots while polling. `ports.kill` stops a listener by
+PID; it requires `full` device access. It refuses `process.pid`, and verifies that the PID currently
+owns a listener attributed to the requested project. A managed run-stack listener is stopped through
+`RunSupervisor.stop`; other verified listeners receive `SIGTERM`.
+
+Attribution checks managed run-stack services first, then thread worktrees and their terminal child
+processes, then the project root or linked repository checkout. Managed service sockets are matched
+against raw `lsof`/`ss` listeners and represented once as run-stack ports, rather than duplicated as
+raw listeners. Listeners with no matching project checkout or managed service are omitted.

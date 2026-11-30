@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../db/sqlite.ts";
 import { Engine } from "../orchestration/engine.ts";
 import { EventStore } from "../orchestration/store.ts";
-import { createImageBlobs } from "./imageBlobs.ts";
+import { createImageBlobs, createMemoryImageBlobs } from "./imageBlobs.ts";
 
 const dirs: string[] = [];
 const scratch = (): string => {
@@ -50,5 +50,20 @@ describe("image blobs (R24)", () => {
     expect(requested.images).toEqual([{ mediaType: "image/png", blob: expect.stringMatching(/^[0-9a-f]{64}$/) }]);
     expect(JSON.stringify(store.readAll())).not.toContain(PNG.data);
     expect(readdirSync(dir)).toHaveLength(1);
+  });
+
+  it("put writes a blob with its decoded byte size, and memory blobs round-trip", () => {
+    const disk = createImageBlobs(join(scratch(), "images"));
+    const ref = disk.put(PNG);
+    expect(ref).toEqual({ mediaType: "image/png", blob: expect.stringMatching(/^[0-9a-f]{64}$/), bytes: Buffer.from("not really a png").length });
+    expect(disk.load([ref])).toEqual([PNG]);
+
+    const logs: string[] = [];
+    const mem = createMemoryImageBlobs((m) => logs.push(m));
+    const memRef = mem.put(PNG);
+    expect(memRef).toEqual(ref);
+    expect(mem.load([memRef, PNG])).toEqual([PNG, PNG]);
+    expect(mem.load([{ mediaType: "image/png", blob: "0".repeat(64) }])).toEqual([]);
+    expect(logs[0]).toContain("missing");
   });
 });

@@ -396,3 +396,6 @@
 }
 .prLink { display: inline-flex; padding: 0; border: none; background: none; font: inherit; cursor: pointer; }
 .prLink:hover { filter: brightness(1.15); }
+
+.tabs { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius); }
+.tabs [data-active="true"] { background: var(--surface-2, var(--surface)); color: var(--text); }

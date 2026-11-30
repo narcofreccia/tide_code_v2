@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { StatusBar } from "./StatusBar.tsx";
-import { attachFakeStore, makeThread, modelWith, resetUi } from "../../testHarness.ts";
+import { attachFakeStore, makeThread, mockStream, modelWith, resetUi } from "../../testHarness.ts";
+import { resetRun, useRun } from "../../state/run.ts";
+import { session, status } from "../workbench/run/fixtures.ts";
 import { useUi } from "../../state/ui.ts";
 import { useServerSettings } from "../../state/serverSettings.ts";
 
 afterEach(() => {
   cleanup();
+  resetRun();
   resetUi();
 });
 
@@ -54,5 +57,23 @@ describe("StatusBar", () => {
     useUi.setState({ selectedThreadId: "t1", view: "thread" });
     render(<StatusBar />);
     expect(screen.getByText("<$0.01")).toBeDefined();
+  });
+
+  it("shows the stack chip while services are up or starting and opens the Run panel", () => {
+    attachFakeStore(modelWith({ threads: { t1: makeThread("t1", { projectId: "p1" }) } }));
+    useUi.setState({ selectedThreadId: "t1", view: "thread" });
+    useUi.getState().setFocusMode("thread");
+    const { streams } = mockStream();
+    render(<StatusBar />);
+    expect(screen.queryByTitle(/^Run stack:/)).toBeNull();
+    const push = (chunk: unknown): void => act(() => streams.find((s) => s.method === "run.subscribe")?.push(chunk));
+    push({ kind: "snapshot", session: session({ "backend.api": status("starting"), "frontend.web": status("starting") }) });
+    expect(screen.getByTitle(/^Run stack:/).textContent).toBe("0/2");
+    push({ kind: "service", key: "backend.api", status: status("running") });
+    const chip = screen.getByTitle(/^Run stack:/);
+    expect(chip.textContent).toBe("1/2");
+    fireEvent.click(chip);
+    expect(useUi.getState().focusMode).toBe("split");
+    expect(useRun.getState().panelOpen.t1).toBe(true);
   });
 });

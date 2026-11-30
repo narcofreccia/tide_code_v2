@@ -1,11 +1,14 @@
 import { previewPort, runSummary, selectRecentThreads } from "@tide/client";
 import type { RunServiceState } from "@tide/contracts";
 import { useModel } from "../../state/model.ts";
-import { useRunProfiles, useRunSession } from "../../state/run.ts";
+import { quickStart, useRun, useRunProfiles, useRunSession } from "../../state/run.ts";
+import { useProjectDeviceLimit } from "../../state/deviceAccess.ts";
 import { useUi } from "../../state/ui.ts";
 import { openPreviewTab } from "../../state/workbench.ts";
 import { envOfProject } from "../../state/environments.ts";
 import { previewUrlFor } from "../../lib/previewUrls.ts";
+import { Button } from "../ui/Button.tsx";
+import { Icon } from "../ui/Icon.tsx";
 import { Pill, type PillTone } from "../ui/Pill.tsx";
 import styles from "./ProjectRun.module.css";
 
@@ -36,6 +39,8 @@ export function ProjectRun({ projectId }: { projectId: string }) {
   const model = useModel((s) => s.model);
   const { repos } = useRunProfiles(projectId);
   const session = useRunSession(projectId);
+  const limit = useProjectDeviceLimit(projectId);
+  const quick = useRun((s) => s.quick[projectId] === true);
   const hasProfile = repos.some((r) => r.profile !== undefined);
   const summary = session === undefined ? undefined : runSummary(session);
   const open = (): void => {
@@ -62,9 +67,25 @@ export function ProjectRun({ projectId }: { projectId: string }) {
   const total = summary?.total ?? 0;
   const up = summary?.up ?? 0;
   const tone: PillTone = summary?.worst === undefined ? "muted" : TONE[summary.worst as RunServiceState];
-  return (
+  const chip = (
     <button type="button" className={styles.chip} onClick={open} title="Open the run stack preview">
       <Pill tone={tone}>{total === 0 ? "Run · stopped" : `Run · ${up}/${total} up`}</Pill>
     </button>
+  );
+  if (total !== 0) return chip;
+  return (
+    <span className={styles.stopped}>
+      {chip}
+      {/* the main checkout: no thread, so the plan dialog (when needed) opens over Mission Control */}
+      <Button
+        variant="quiet"
+        aria-label="Start stack"
+        title={limit ?? "Start stack"}
+        disabled={limit !== undefined || quick}
+        onClick={() => void quickStart(projectId)}
+      >
+        <Icon name="play" size={14} />
+      </Button>
+    </span>
   );
 }

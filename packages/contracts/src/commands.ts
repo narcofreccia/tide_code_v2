@@ -1,5 +1,5 @@
 import { Type, type Static } from "typebox";
-import { Activity, ApprovalDecision, CheckpointStats, ExpertSpec, ExpertsPhase, ImageInput, InteractionMode, Limited, LinkAccess, MergeStrategy, ProviderKind, PullRequest, Quota, QuotaScope, QuotaState, LimitWindow, RateLimit, RuntimeMode, Schedule, SettleReason, Team, Triage, TurnUsage, HandoffJudge, Verdict, AttachmentRef, ProjectIcon, RunStack, RepoIdentity, TaskThreadMode } from "./domain.ts";
+import { Activity, ApprovalDecision, BoardColumn, CheckpointStats, ExpertSpec, ExpertsPhase, ImageInput, InteractionMode, Limited, LinkAccess, MergeStrategy, ProviderKind, PullRequest, Quota, QuotaScope, QuotaState, LimitWindow, RateLimit, RuntimeMode, Schedule, SettleReason, StoredImage, Team, Triage, TurnUsage, HandoffJudge, Verdict, AttachmentRef, ProjectIcon, RunStack, RepoIdentity, TaskThreadMode } from "./domain.ts";
 
 // Commands = validated intents. ClientCommand may arrive over RPC; InternalCommand is
 // issued only by server reactors (driver ingestion) and is rejected at the RPC boundary.
@@ -78,6 +78,8 @@ export const ThreadCreate = Type.Object({
   useWorktree: Type.Optional(Type.Boolean()),
   /** W1: per-thread link overrides; omitted = all project links with their default access */
   links: Type.Optional(Type.Array(Type.Object({ linkId: Type.String(), access: LinkAccess }))),
+  /** Optional shared id linking sibling worktree threads spawned in Compare / Race mode */
+  compareGroupId: Type.Optional(Type.String()),
 });
 export const ThreadUpdate = Type.Object({
   type: Type.Literal("thread.update"), commandId: CommandId,
@@ -117,6 +119,13 @@ export const ThreadArchive = Type.Object({
   /** default false: the worktree directory is removed (the branch is kept) */
   keepWorktree: Type.Optional(Type.Boolean()),
 });
+/** Pin a thread to a Kanban board column, or `null` to return to auto-derived placement. */
+export const ThreadBoardSet = Type.Object({
+  type: Type.Literal("thread.board.set"),
+  commandId: CommandId,
+  threadId: Type.String(),
+  column: Type.Union([BoardColumn, Type.Null()]),
+});
 /** remove a thread's worktree directory now (branch kept unless deleteBranch) */
 export const WorktreeDetach = Type.Object({
   type: Type.Literal("worktree.detach"), commandId: CommandId,
@@ -129,7 +138,7 @@ export const TurnRequest = Type.Object({
   type: Type.Literal("turn.request"),
   threadId: Type.String(),
   text: Type.String({ minLength: 1 }),
-  images: Type.Optional(Type.Array(ImageInput, { maxItems: 8 })),
+  images: Type.Optional(Type.Array(StoredImage, { maxItems: 8 })),
   /** R11: files already uploaded with `attachments.upload`; the provider reactor lists their paths under the prompt */
   attachments: Type.Optional(Type.Array(AttachmentRef, { maxItems: 10 })),
   commandId: CommandId,
@@ -205,7 +214,7 @@ export const TurnSteer = Type.Object({
   commandId: CommandId,
   threadId: Type.String(),
   text: Type.String({ minLength: 1 }),
-  images: Type.Optional(Type.Array(ImageInput, { maxItems: 8 })),
+  images: Type.Optional(Type.Array(StoredImage, { maxItems: 8 })),
   /** R11: files already uploaded with `attachments.upload`; the provider reactor lists their paths under the prompt */
   attachments: Type.Optional(Type.Array(AttachmentRef, { maxItems: 10 })),
 });
@@ -322,7 +331,7 @@ export const ExpertsArchive = Type.Object({ type: Type.Literal("experts.archive"
 
 export const ClientCommand = Type.Union([
   ProjectCreate, ProjectUpdate, ProjectArchive, ProjectUnarchive, ProjectLinkAdd, ProjectLinkUpdate, ProjectLinkRemove, ProjectRunStackSet,
-  ThreadCreate, ThreadUpdate, ThreadArchive, ThreadUnarchive, ThreadDelete,
+  ThreadCreate, ThreadUpdate, ThreadArchive, ThreadUnarchive, ThreadDelete, ThreadBoardSet,
   TurnRequest, TurnInterrupt, TurnDequeue,
   ApprovalRespond, UserInputRespond,
   PlanImplement, PlanDismiss,

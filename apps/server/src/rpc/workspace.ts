@@ -1,6 +1,7 @@
 import { realpath } from "node:fs/promises";
 import type { Project } from "@tide/contracts";
 import type { Engine } from "../orchestration/engine.ts";
+import { Git } from "../vcs/git.ts";
 import { sharingThread } from "../vcs/restore.ts";
 import { browseDirectories, type BrowseResult } from "../workspace/browse.ts";
 import { FileService } from "../workspace/files.ts";
@@ -8,6 +9,7 @@ import { PtyManager } from "../workspace/pty/index.ts";
 import { search as runSearch, type SearchOptions, type SearchResult } from "../workspace/search.ts";
 import { FsWatcher } from "../workspace/watcher.ts";
 import { PortLister, within } from "../workspace/ports.ts";
+import type { ImageBlobs } from "../workspace/imageBlobs.ts";
 import { registerAttachmentHandlers } from "./attachments.ts";
 import { createOpenExternal, type OpenExternalFn } from "./workspaceOpen.ts";
 import { RpcException, type RpcRouter } from "./router.ts";
@@ -48,22 +50,31 @@ export interface WorkspaceOptions {
 }
 
 /**
- * A run-stack terminal's cwd must exist and sit inside the project root or one of its linked repos
- * (realpaths on both sides, so a symlink cannot point it elsewhere).
+ * A run-stack terminal's cwd must exist and sit inside the project root, one of its linked repos, or a
+ * git worktree of either (thread worktrees, other checkouts, run-only ones: the stack's checkouts).
+ * Realpaths on both sides, so a symlink cannot point it elsewhere.
  */
-export async function runCwdInside(project: Project, cwd: string): Promise<string> {
+export async function runCwdInside(project: Project, cwd: string, listWorktrees: (repo: string) => Promise<string[]> = gitWorktrees): Promise<string> {
   let real: string;
   try {
     real = await realpath(cwd);
   } catch {
     throw new RpcException("not-found", `working directory ${cwd} does not exist`);
   }
-  for (const root of [project.rootPath, ...(project.links ?? []).map((l) => l.path)]) {
-    const rootReal = await realpath(root).catch(() => undefined);
-    if (rootReal !== undefined && within(real, rootReal)) return real;
-  }
-  throw new RpcException("forbidden", `${cwd} is outside the project and its linked repos`);
+  const repos = [project.rootPath, ...(project.links ?? []).map((l) => l.path)];
+  const inside = async (roots: string[]): Promise<boolean> => {
+    for (const root of roots) {
+      const rootReal = await realpath(root).catch(() => undefined);
+      if (rootReal !== undefined && within(real, rootReal)) return true;
+    }
+    return false;
+  };
+  if (await inside(repos)) return real;
+  for (const repo of repos) if (await inside(await listWorktrees(repo).catch(() => []))) return real;
+  throw new RpcException("forbidden", `${cwd} is outside the project, its linked repos and their worktrees`);
 }
+
+const gitWorktrees = async (repo: string): Promise<string[]> => (await new Git(repo).worktreeList()).map((w) => w.path);
 
 /** Built once per app; `close()` kills every terminal and watcher. */
 export function createWorkspaceServices(options: WorkspaceOptions): WorkspaceServices {
@@ -112,11 +123,11 @@ export function createWorkspaceServices(options: WorkspaceOptions): WorkspaceSer
   };
 }
 
-export function registerWorkspaceHandlers(router: RpcRouter, services: WorkspaceServices): void {
+export function registerWorkspaceHandlers(router: RpcRouter, services: WorkspaceServices, opts: { imageBlobs?: Pick<ImageBlobs, "put"> } = {}): void {
   const { files, watcher, ptys, search, cwdFor } = services;
 
   // ---- files ----
-  registerAttachmentHandlers(router, { engine: services.engine, cwdFor });
+  registerAttachmentHandlers(router, { engine: services.engine, cwdFor, ...(opts.imageBlobs !== undefined ? { imageBlobs: opts.imageBlobs } : {}) });
 
   router.register("fs.list", async (input) => ({
     entries: await files.list(input.threadId, input.path),

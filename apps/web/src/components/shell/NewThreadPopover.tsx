@@ -24,6 +24,7 @@ import { useEnvOfflineReason } from "../../state/threadEnv.ts";
 import { limitModeOptions, modeBlocked, useDeviceLimit } from "../../state/deviceAccess.ts";
 import { useUi, type NewThreadTab } from "../../state/ui.ts";
 import { NewTeamFields } from "./NewTeamFields.tsx";
+import { NewCompareFields } from "./NewCompareFields.tsx";
 import { environmentName } from "../../state/environments.ts";
 import { call } from "../../state/model.ts";
 import { envOpt, useMultiEnv } from "../fleet/envView.ts";
@@ -355,7 +356,7 @@ function ThreadFields({
 function TabSwitch({ value, onChange }: { value: NewThreadTab; onChange: (tab: NewThreadTab) => void }) {
   return (
     <div className={styles.segmented} role="radiogroup" aria-label="Kind">
-      {(["thread", "team"] as const).map((tab) => (
+      {(["thread", "team", "compare"] as const).map((tab) => (
         <button
           key={tab}
           type="button"
@@ -364,7 +365,7 @@ function TabSwitch({ value, onChange }: { value: NewThreadTab; onChange: (tab: N
           className={`${styles.segment} ${value === tab ? styles.active : ""}`}
           onClick={() => onChange(tab)}
         >
-          {tab === "thread" ? "Thread" : "Team"}
+          {tab === "thread" ? "Thread" : tab === "team" ? "Team" : "Compare"}
         </button>
       ))}
     </div>
@@ -372,7 +373,7 @@ function TabSwitch({ value, onChange }: { value: NewThreadTab; onChange: (tab: N
 }
 
 /**
- * The new-thread form with its Thread | Team switch. A child thread has no Team
+ * The new-thread form with its Thread | Team | Compare switch. A child thread has no Team
  * side: a team run always starts a fresh lead.
  */
 export function NewThreadFields({
@@ -390,6 +391,8 @@ export function NewThreadFields({
   const toolbar = parentThreadId === undefined ? <TabSwitch value={tab} onChange={setTab} /> : undefined;
   return tab === "team" ? (
     <NewTeamFields projectId={projectId} onDone={onDone} toolbar={toolbar} />
+  ) : tab === "compare" ? (
+    <NewCompareFields projectId={projectId} onDone={onDone} toolbar={toolbar} />
   ) : (
     <ThreadFields
       projectId={projectId}

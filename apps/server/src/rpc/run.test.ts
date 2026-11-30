@@ -125,14 +125,20 @@ describe("run.profiles.*", () => {
     await loadProjectRepos(s.deps, s.projectId); // writes the main checkout's .tide/run.json
     const wt = join(s.parent, "wt-feat");
     await write(wt, tideFrontend);
-    const [root, backend] = await loadProjectRepos(s.deps, s.projectId, wt);
+    const [root, backend] = await loadProjectRepos(s.deps, s.projectId, { root: wt });
     expect(root).toMatchObject({ repoId: "root", path: wt, repoKey: "tide_frontend", profile: { repoKey: "tide_frontend", source: "manifest" } });
     expect(backend?.path).toBe(s.backend);
     await expect(readFile(join(wt, RUN_JSON), "utf8")).rejects.toThrow();
 
     const own: RunProfile = { version: 1, repoKey: "something_else", source: "user", manifestHash: "", generatedAt: 0, warnings: [], services: [{ id: "only", name: "only", command: "run", listens: [], connects: [], env: {}, readiness: { kind: "none" } }] };
     await write(wt, { [RUN_JSON]: JSON.stringify(own) });
-    const [mine] = await loadProjectRepos(s.deps, s.projectId, wt);
+    const [mine] = await loadProjectRepos(s.deps, s.projectId, { root: wt });
     expect(mine).toMatchObject({ path: wt, repoKey: "tide_frontend", profile: { repoKey: "tide_frontend", source: "user", services: [{ id: "only" }] } });
+
+    // a linked repo at another checkout; a run checkout not made yet keeps the main checkout's profile
+    const linked = await loadProjectRepos(s.deps, s.projectId);
+    const later = join(s.parent, "not-yet");
+    const [, moved] = await loadProjectRepos(s.deps, s.projectId, { [linked[1]?.repoId ?? ""]: later });
+    expect(moved).toMatchObject({ path: later, repoKey: linked[1]?.repoKey, profile: linked[1]?.profile });
   });
 });

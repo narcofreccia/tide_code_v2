@@ -1,7 +1,7 @@
-import type { PrDetail, PullRequest } from "@tide/contracts";
+import type { Issue, IssueDetail, PrDetail, PullRequest } from "@tide/contracts";
 import { GhError, runGh, type PrCreateInput, type PrMergeInput } from "../gh.ts";
 import { parseRemoteUrl } from "./detect.ts";
-import { PR_DETAIL_FIELDS, PR_FIELDS, repoOfUrl, toPrDetail, toPullRequest } from "./githubMap.ts";
+import { ISSUE_DETAIL_FIELDS, ISSUE_FIELDS, PR_DETAIL_FIELDS, PR_FIELDS, repoOfUrl, toIssue, toIssueDetail, toPrDetail, toPullRequest } from "./githubMap.ts";
 import type { CheckRun, Forge, ForgeAuth, ReviewEvent } from "./types.ts";
 
 export type GhRunner = (args: string[], cwd?: string) => Promise<{ code: number; stdout: string; stderr: string }>;
@@ -80,6 +80,22 @@ export class GitHubForge implements Forge {
     if (r.code !== 0 || login === "") return undefined;
     this.#viewer = { value: login, at };
     return login;
+  }
+
+  async issueList(repoDir: string, opts: { state: "open" | "all"; assignee?: "@me" }): Promise<Issue[]> {
+    const args = ["issue", "list", "--json", ISSUE_FIELDS, "--state", opts.state, "--limit", LIST_LIMIT];
+    if (opts.assignee !== undefined) args.push("--assignee", opts.assignee);
+    const raw = this.#json(await this.#run(args, repoDir), "gh issue list");
+    if (!Array.isArray(raw)) throw new GhError("gh issue list returned no issue array");
+    const now = this.#now();
+    return raw.map((item) => toIssue(item, now)).filter((item) => item !== undefined);
+  }
+
+  async issueDetail(repoDir: string, number: number): Promise<IssueDetail> {
+    const raw = this.#json(await this.#run(["issue", "view", String(number), "--json", ISSUE_DETAIL_FIELDS], repoDir), "gh issue view");
+    const detail = toIssueDetail(raw, this.#now());
+    if (detail === undefined) throw new GhError("gh issue view returned no url/number");
+    return detail;
   }
 
   async prList(repoDir: string, opts: { state: "open" | "all"; author?: "@me" }): Promise<PullRequest[]> {

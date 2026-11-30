@@ -21,6 +21,7 @@ const VIEW_LABELS: Record<View, string> = {
   threads: "All threads",
   prs: "Pull requests",
   usage: "Usage",
+  compare: "Compare",
 };
 
 /** Derived from `ui.view`: a thread stays selected under Settings, but is not what is shown. */

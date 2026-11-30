@@ -2,7 +2,7 @@ import { Type, type Static, type TSchema } from "typebox";
 import { AgentCommand, ClientCommand } from "./commands.ts";
 import { EventRecord } from "./events.ts";
 import { UserSettings, UserSettingsPatch } from "./settings.ts";
-import { Activity, AttachmentRef, JudgeSite, JudgeSource, MergeStrategy, ProjectIcon, ProviderInstanceConfig, ProviderKind, PullRequest, RateLimit, ReadModel, RepoIdentity, RuntimeMode, ScheduledTask, SlashCommandInfo, Team, RunPlan, RunProfile, RunRepo, RunServiceStatus, RunSession } from "./domain.ts";
+import { Activity, AttachmentRef, ImageBlob, ImageInput, JudgeSite, JudgeSource, MergeStrategy, ProjectIcon, ProviderInstanceConfig, ProviderKind, PullRequest, RateLimit, ReadModel, RepoIdentity, RuntimeMode, ScheduledTask, SlashCommandInfo, Team, RunCheckout, RunCheckoutInfo, RunPlan, RunProfile, RunRepo, RunServiceStatus, RunSession } from "./domain.ts";
 
 export * from "./settings.ts";
 
@@ -128,6 +128,51 @@ export const PrDetail = Type.Object({
   viewer: Type.Optional(Type.String()),
 });
 export type PrDetail = Static<typeof PrDetail>;
+
+// ---- Issues intake (forge-backed; GitHub first) ----
+export const IssueLabel = Type.Object({ name: Type.String(), color: Type.Optional(Type.String()) });
+export type IssueLabel = Static<typeof IssueLabel>;
+export const Issue = Type.Object({
+  number: Type.Number(),
+  title: Type.String(),
+  state: Type.Union([Type.Literal("open"), Type.Literal("closed")]),
+  url: Type.String(),
+  author: Type.Optional(Type.String()),
+  labels: Type.Optional(Type.Array(IssueLabel)),
+  assignees: Type.Optional(Type.Array(Type.String())),
+  comments: Type.Optional(Type.Number()),
+  updatedAt: Type.Number(),
+  repo: Type.Optional(Type.String()),
+});
+export type Issue = Static<typeof Issue>;
+export const IssueListItem = Type.Object({
+  projectId: Type.String(),
+  issue: Issue,
+});
+export type IssueListItem = Static<typeof IssueListItem>;
+export const IssueComment = Type.Object({
+  id: Type.String(),
+  author: Type.String(),
+  body: Type.String(),
+  createdAt: Type.Number(),
+});
+export type IssueComment = Static<typeof IssueComment>;
+export const IssueDetail = Type.Object({
+  issue: Issue,
+  body: Type.Optional(Type.String()),
+  comments: Type.Array(IssueComment),
+});
+export type IssueDetail = Static<typeof IssueDetail>;
+
+// ---- Web Push notifications (VAPID, RFC 8291/8292) ----
+export const WebPushSubscription = Type.Object({
+  endpoint: Type.String({ minLength: 1, maxLength: 2048 }),
+  keys: Type.Object({
+    p256dh: Type.String({ minLength: 1, maxLength: 512 }),
+    auth: Type.String({ minLength: 1, maxLength: 256 }),
+  }),
+});
+export type WebPushSubscription = Static<typeof WebPushSubscription>;
 
 // ---- R10: usage glass-box ----
 /** one row of the usage page; `costUsd` is what the harness reported, `estimatedUsd` is Tide's labelled estimate from a price table */
@@ -387,6 +432,21 @@ export const RunSessionChunk = Type.Union([
 ]);
 export type RunSessionChunk = Static<typeof RunSessionChunk>;
 
+/** One listening TCP port belonging to a project's run stack, worktree, or root/linked checkout. */
+export const ProjectPort = Type.Object({
+  port: Type.Number(),
+  pid: Type.Number(),
+  command: Type.String(),
+  url: Type.String(),
+  source: Type.Union([Type.Literal("run-stack"), Type.Literal("worktree"), Type.Literal("root")]),
+  serviceKey: Type.Optional(Type.String()),
+  serviceLabel: Type.Optional(Type.String()),
+  threadId: Type.Optional(Type.String()),
+  branch: Type.Optional(Type.String()),
+  cwd: Type.Optional(Type.String()),
+});
+export type ProjectPort = Static<typeof ProjectPort>;
+
 const SpendBucket = Type.Object({ calls: Type.Number(), tokens: Type.Number(), usd: Type.Number() });
 export const DecisionsStats = Type.Object({
   today: Type.Object({ jev: SpendBucket, fallback: SpendBucket }),
@@ -499,16 +559,65 @@ export const rpcMethods = {
   "pr.merge": unary(Type.Object({ projectId: Type.String(), number: Type.Number(), method: MergeStrategy, deleteBranch: Type.Optional(Type.Boolean()) }), Type.Object({ merged: Type.Boolean(), error: Type.Optional(Type.String()) })),
   /** attach an existing PR (number or URL) to a thread so watch / settle / tags apply; the server resolves it on the forge */
   "pr.link": unary(Type.Object({ threadId: Type.String(), pr: Type.String({ minLength: 1 }) }), Type.Object({ pr: PullRequest })),
+  // ---- Issues intake ----
+  "issues.list": unary(
+    Type.Object({
+      projectId: Type.Optional(Type.String()),
+      state: Type.Optional(Type.Union([Type.Literal("open"), Type.Literal("all")])),
+      refresh: Type.Optional(Type.Boolean()),
+    }),
+    Type.Object({ items: Type.Array(IssueListItem), fetchedAt: Type.Number(), viewer: Type.Optional(Type.String()) }),
+  ),
+  "issues.detail": unary(Type.Object({ projectId: Type.String(), number: Type.Number() }), IssueDetail),
+  // ---- Web Push notifications ----
+  "push.vapidKey": unary(Type.Object({}), Type.Object({ publicKey: Type.String(), enabled: Type.Boolean(), subscriptions: Type.Number() })),
+  "push.subscribe": unary(
+    Type.Object({ subscription: WebPushSubscription, label: Type.Optional(Type.String({ maxLength: 80 })) }),
+    Type.Object({ ok: Type.Boolean(), count: Type.Number() }),
+  ),
+  "push.unsubscribe": unary(
+    Type.Object({ endpoint: Type.String({ minLength: 1, maxLength: 2048 }) }),
+    Type.Object({ ok: Type.Boolean(), count: Type.Number() }),
+  ),
+  "push.test": unary(
+    Type.Object({ endpoint: Type.Optional(Type.String()) }),
+    Type.Object({ sent: Type.Number(), failed: Type.Number() }),
+  ),
   // ---- R11: surface parity ----
   /** write user files into `<thread cwd>/.tide/attachments/<id>/` (excluded from git) and return refs for `turn.request.attachments`; ≤ 10 files, ≤ 20 MB total */
   "attachments.upload": unary(
     Type.Object({ threadId: Type.String(), files: Type.Array(Type.Object({ name: Type.String({ minLength: 1, maxLength: 255 }), mediaType: Type.String(), data: Type.String() }), { minItems: 1, maxItems: 10 }) }),
     Type.Object({ attachments: Type.Array(AttachmentRef) }),
   ),
+  /** stash one pasted image in the server's blob store and return its `ImageBlob` ref for `turn.request`/`turn.steer` (keeps multi-image sends under the 16 MB WS frame cap) */
+  "images.upload": unary(
+    Type.Object({ threadId: Type.String(), image: ImageInput }),
+    Type.Object({ image: ImageBlob }),
+  ),
   /** listening TCP ports owned by processes under this thread's terminals and harness, for the Preview tab */
   /** R12: open a URL with the machine's own handler (`open` / `xdg-open` / `start`): editor deep links (`vscode://…`) that a WebView refuses to navigate to. Only `vscode:`, `cursor:`, `http:` and `https:` schemes. */
   "workspace.openExternal": unary(Type.Object({ url: Type.String({ maxLength: 4096 }) }), Type.Object({ ok: Type.Boolean(), error: Type.Optional(Type.String()) })),
   "ports.list": unary(Type.Object({ threadId: Type.String() }), Type.Object({ ports: Type.Array(Type.Object({ port: Type.Number(), pid: Type.Number(), command: Type.String(), url: Type.String() })) })),
+  /** all listening ports associated with a project: run stack services, thread worktrees, and root/linked checkouts */
+  "ports.project": unary(
+    Type.Object({ projectId: Type.String(), fresh: Type.Optional(Type.Boolean()) }),
+    Type.Object({ ports: Type.Array(ProjectPort) }),
+  ),
+  /** live stream of a project's listening ports (polls only while subscribed, emits on change) */
+  "ports.subscribe": stream(
+    Type.Object({ projectId: Type.String() }),
+    Type.Object({ ports: Type.Array(ProjectPort) }),
+  ),
+  /** stop a listening process verified to belong to the project's root, linked repos, worktrees, or run stack */
+  "ports.kill": unary(
+    Type.Object({ projectId: Type.String(), pid: Type.Number() }),
+    Type.Object({ ok: Type.Boolean() }),
+  ),
+  /** issue a scoped capability ticket for `/api/preview/<ticket>/<port>/...` (loopback-only proxy + inspect mode) */
+  "preview.ticket": unary(
+    Type.Object({ port: Type.Number({ minimum: 1, maximum: 65535 }) }),
+    Type.Object({ ticket: Type.String(), expiresAt: Type.Number(), pathPrefix: Type.String() }),
+  ),
   /** look for a favicon in the usual places of the project root; `icon` is a data: URL ≤ 32 KB or absent */
   "project.detectIcon": unary(Type.Object({ projectId: Type.String() }), Type.Object({ icon: Type.Optional(ProjectIcon), source: Type.Optional(Type.String()) })),
   // ---- R10: usage ----
@@ -657,11 +766,17 @@ export const rpcMethods = {
   "run.quickstart.write": unary(Type.Object({ projectId: Type.String(), repoId: Type.String() }), Type.Object({ path: Type.String() })),
   /** dry run: ports assigned, env rendered, conflicts; honours `Project.runStack` unless `selected` is given */
   /** `threadId`: run the project's own repo from that thread's worktree (linked repos keep their paths) */
-  "run.plan": unary(Type.Object({ projectId: Type.String(), threadId: Type.Optional(Type.String()), selected: Type.Optional(Type.Array(Type.String())), pins: Type.Optional(Type.Record(Type.String(), Type.Number())) }), RunPlan),
+  "run.plan": unary(Type.Object({ projectId: Type.String(), threadId: Type.Optional(Type.String()), selected: Type.Optional(Type.Array(Type.String())), pins: Type.Optional(Type.Record(Type.String(), Type.Number())), checkouts: Type.Optional(Type.Record(Type.String(), RunCheckout)) }), RunPlan),
   /** plans again and starts every non-blocked row; `conflict` when the plan is blocked and `force` is not set */
-  "run.start": unary(Type.Object({ projectId: Type.String(), threadId: Type.Optional(Type.String()), selected: Type.Optional(Type.Array(Type.String())), pins: Type.Optional(Type.Record(Type.String(), Type.Number())), force: Type.Optional(Type.Boolean()) }), RunSession),
+  "run.start": unary(Type.Object({ projectId: Type.String(), threadId: Type.Optional(Type.String()), selected: Type.Optional(Type.Array(Type.String())), pins: Type.Optional(Type.Record(Type.String(), Type.Number())), checkouts: Type.Optional(Type.Record(Type.String(), RunCheckout)), force: Type.Optional(Type.Boolean()) }), RunSession),
   "run.stop": unary(Type.Object({ projectId: Type.String(), key: Type.Optional(Type.String()) }), Type.Object({ ok: Type.Boolean() })),
+  /** a stack repo's checkouts (main, thread worktrees, other git worktrees, run-only ones) and its local branches */
+  "run.checkouts.list": unary(Type.Object({ projectId: Type.String(), repoId: Type.String() }), Type.Object({ checkouts: Type.Array(RunCheckoutInfo), branches: Type.Array(Type.String()) })),
+  /** removes a run-only worktree Tide made for a branch (`kind: "run"`); any other path is `invalid-params` */
+  "run.checkouts.remove": unary(Type.Object({ projectId: Type.String(), repoId: Type.String(), path: Type.String() }), Type.Object({ ok: Type.Boolean() })),
   "run.restart": unary(Type.Object({ projectId: Type.String(), key: Type.String() }), RunSession),
+  /** stops whatever listens on `port` (looked up by the server, never a client pid) so a blocked or moved service can have it */
+  "run.freePort": unary(Type.Object({ projectId: Type.String(), port: Type.Number() }), Type.Object({ stopped: Type.Boolean() })),
   /** snapshot first, then one chunk per service change */
   "run.subscribe": stream(Type.Object({ projectId: Type.String() }), RunSessionChunk),
   // agent-facing (Tide MCP server; socket authenticated with a per-thread agent ticket → ctx.agentThreadId)

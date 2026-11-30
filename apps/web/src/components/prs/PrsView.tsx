@@ -10,6 +10,7 @@ import { SplitPane } from "../shell/SplitPane.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Select } from "../ui/Select.tsx";
+import { IssuesList } from "./IssuesList.tsx";
 import { PrDetailPane } from "./PrDetailPane.tsx";
 import { PrRow } from "./PrRow.tsx";
 import { loadPrs, usePrs } from "./prData.ts";
@@ -41,6 +42,29 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
  * (full screen on a phone).
  */
 export function PrsView() {
+  const [tab, setTab] = useState<"prs" | "issues">("prs");
+  return (
+    <div className={styles.shell}>
+      <div className={styles.switch} role="tablist" aria-label="Pull requests or issues">
+        {(["prs", "issues"] as const).map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            className={`${styles.switchBtn} ${tab === id ? styles.switchOn : ""}`}
+            onClick={() => setTab(id)}
+          >
+            {id === "prs" ? "Pull requests" : "Issues"}
+          </button>
+        ))}
+      </div>
+      {tab === "prs" ? <PrsList /> : <IssuesList />}
+    </div>
+  );
+}
+
+function PrsList() {
   const projectId = useUi((s) => s.prsProjectId);
   const showPrs = useUi((s) => s.showPrs);
   const projects = selectProjects(useModel((s) => s.model));

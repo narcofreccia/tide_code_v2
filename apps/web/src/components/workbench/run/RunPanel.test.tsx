@@ -8,6 +8,7 @@ import { useUi } from "../../../state/ui.ts";
 import { useEnvironments } from "../../../state/environments.ts";
 import { RpcCallError } from "@tide/client";
 import { NO_PROFILES, RUN_UNSUPPORTED, RunPanel } from "./RunPanel.tsx";
+import { RunReviewHost } from "./RunReviewHost.tsx";
 import { installCommand, relativeCwd, splitCommand } from "./RunRow.tsx";
 import { plan, planRow, project, repo, REPOS, session, status, svc } from "./fixtures.ts";
 
@@ -32,7 +33,12 @@ function setup(
   const fake = attachFakeStore(modelWith({ projects: { p1: project(runStack === undefined ? {} : { runStack }) }, threads: { t1: makeThread("t1", thread) } }));
   const rpc = mockRpc({ "run.profiles.get": () => ({ repos: REPOS }), ...handlers });
   const { streams } = mockStream();
-  render(<RunPanel projectId="p1" threadId="t1" />);
+  render(
+    <>
+      <RunPanel projectId="p1" threadId="t1" />
+      <RunReviewHost />
+    </>,
+  );
   const push = (chunk: unknown): void => act(() => streams.find((s) => s.method === "run.subscribe")?.push(chunk));
   return { fake, rpc, streams, push };
 }
@@ -235,18 +241,22 @@ describe("RunPanel", () => {
   describe("worktree root", () => {
     const WT = { worktreePath: "/wt/feat", branch: "tide/feat" };
 
-    it("shows the thread's branch, or the main checkout, and the running stack's root once it runs", async () => {
+    it("each repo's checkout picker shows the thread's branch, or the main checkout, and the running stack's checkout once it runs", async () => {
       const { push } = setup({}, undefined, WT);
       await screen.findByRole("region", { name: "backend" });
       const header = screen.getByLabelText("Run stack").querySelector("[class*=headerTitle]") as HTMLElement;
-      const pill = within(header).getByTitle("the project's own repo runs from this thread's worktree");
-      expect(pill.textContent).toBe("tide/feat");
+      expect(within(header).queryByTitle("the project's own repo runs from this thread's worktree")).toBeNull();
+      const root = (): HTMLElement => screen.getByRole("button", { name: "Checkout for backend" });
+      expect(root().textContent).toBe("tide/feat");
+      expect(screen.getByRole("button", { name: "Checkout for frontend" }).textContent).toBe("main checkout");
       push({ kind: "snapshot", session: session({ "backend.api": status("running") }) });
-      expect(pill.textContent).toBe("main checkout");
+      expect(root().textContent).toBe("main checkout");
+      push({ kind: "snapshot", session: session({ "backend.api": status("running") }, { checkouts: { l1: { path: "/wt/fe", branch: "feat/x" } } }) });
+      expect(screen.getByRole("button", { name: "Checkout for frontend" }).textContent).toBe("feat/x");
       cleanup();
       setup();
       await screen.findByRole("region", { name: "backend" });
-      expect(screen.getByTitle("the project's own repo runs from this thread's worktree").textContent).toBe("main checkout");
+      expect(root().textContent).toBe("main checkout");
     });
 
     it("the dialog shows the branch and root rows' cwd under the worktree; Stop that stack stops and re-plans", async () => {
@@ -273,6 +283,7 @@ describe("RunPanel", () => {
       await screen.findByRole("region", { name: "backend" });
       fireEvent.click(screen.getByRole("button", { name: /Start stack/ }));
       const dialog = await screen.findByRole("dialog", { name: "Start stack" });
+      const plansBefore = rpc.mock.calls.filter(([m]) => m === "run.plan").length;
       expect(within(dialog).getByTitle("the project's own repo runs from this thread's worktree").textContent).toBe("tide/feat");
       expect(within(dialog).getByTitle("/wt/feat/server").textContent).toBe("server");
       expect(within(dialog).queryByTitle("/src/frontend")).toBeNull();
@@ -281,7 +292,7 @@ describe("RunPanel", () => {
       fireEvent.click(within(conflicts).getByRole("button", { name: /Stop that stack/ }));
       await waitFor(() => expect(within(dialog).queryByRole("region", { name: "Conflicts" })).toBeNull());
       expect(rpc).toHaveBeenCalledWith("run.stop", { projectId: "p1" });
-      expect(rpc.mock.calls.filter(([m]) => m === "run.plan")).toHaveLength(2);
+      expect(rpc.mock.calls.filter(([m]) => m === "run.plan")).toHaveLength(plansBefore + 1);
       expect((within(dialog).getByRole("button", { name: "Start 2 services" }) as HTMLButtonElement).disabled).toBe(false);
     });
 

@@ -1,11 +1,13 @@
 import { useState } from "react";
 import type { RunConflict, RunPlan, RunPlanRow, RunReadiness, RunRepo } from "@tide/contracts";
 import type { StackService } from "@tide/client";
-import { planStack, setRunStack, startStack, stopStack } from "../../../state/run.ts";
+import { freePort, keepCheckouts, planStack, setRunStack, startStack, stopStack } from "../../../state/run.ts";
+import { useProjectDeviceLimit } from "../../../state/deviceAccess.ts";
 import { copyWithToast } from "../../../lib/clipboard.ts";
 import { Button } from "../../ui/Button.tsx";
-import { Dialog } from "../../ui/Dialog.tsx";
+import { ConfirmDialog, Dialog } from "../../ui/Dialog.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { FreeButton, PlanMoves, PlanSwitches } from "./PlanMoves.tsx";
 import { relativeCwd } from "./RunRow.tsx";
 import { RootPill, rootLabel } from "./StackHeader.tsx";
 import styles from "./Run.module.css";
@@ -122,13 +124,19 @@ function ConflictItem({
   plan,
   services,
   repos,
+  busy,
+  limit,
   onDeselect,
+  onFree,
 }: {
   conflict: RunConflict;
   plan: RunPlan;
   services: StackService[];
   repos: RunRepo[];
+  busy: boolean;
+  limit?: string | undefined;
   onDeselect: (key: string) => void;
+  onFree: () => void;
 }) {
   const nameOf = (key: string): string =>
     plan.rows.find((r) => r.key === key)?.name ?? services.find((s) => s.key === key)?.service.name ?? key;
@@ -159,6 +167,7 @@ function ConflictItem({
             Deselect {nameOf(key)}
           </Button>
         ))}
+        {conflict.pid === undefined ? null : <FreeButton port={conflict.port} busy={busy} limit={limit} onFree={onFree} />}
       </span>
     </div>
   );
@@ -173,6 +182,7 @@ export function PlanPreviewDialog({
   initialPins,
   services,
   repos,
+  onStarted,
   onClose,
 }: {
   projectId: string;
@@ -183,9 +193,13 @@ export function PlanPreviewDialog({
   initialPins: Record<string, number>;
   services: StackService[];
   repos: RunRepo[];
+  /** told after the stack started from here (the Preview opens once its page is up) */
+  onStarted?: (() => void) | undefined;
   onClose: () => void;
 }) {
   const [plan, setPlan] = useState(initialPlan);
+  const [freeing, setFreeing] = useState<{ port: number; holder: string } | undefined>(undefined);
+  const limit = useProjectDeviceLimit(projectId);
   const [selected, setSelected] = useState(initialSelected);
   const [pins, setPins] = useState(initialPins);
   const [busy, setBusy] = useState(false);
@@ -195,7 +209,7 @@ export function PlanPreviewDialog({
     setSelected(nextSelected);
     setPins(nextPins);
     setBusy(true);
-    void setRunStack(projectId, { selected: nextSelected, pins: nextPins });
+    void setRunStack(projectId, keepCheckouts(projectId, nextSelected, nextPins));
     const next = await planStack(projectId, { ...thread, selected: nextSelected, pins: nextPins });
     if (next) setPlan(next);
     setBusy(false);
@@ -211,6 +225,15 @@ export function PlanPreviewDialog({
   const stopElsewhere = async (): Promise<void> => {
     setBusy(true);
     await stopStack(projectId);
+    const next = await planStack(projectId, { ...thread, selected, pins });
+    if (next) setPlan(next);
+    setBusy(false);
+  };
+
+  const free = async (port: number): Promise<void> => {
+    setFreeing(undefined);
+    setBusy(true);
+    await freePort(projectId, port);
     const next = await planStack(projectId, { ...thread, selected, pins });
     if (next) setPlan(next);
     setBusy(false);
@@ -278,12 +301,17 @@ export function PlanPreviewDialog({
                 plan={plan}
                 services={services}
                 repos={repos}
+                busy={busy}
+                limit={limit}
                 onDeselect={(key) => void replan(selected.filter((k) => k !== key), pins)}
+                onFree={() => setFreeing({ port: c.port, holder: c.with })}
               />
             ),
           )}
         </section>
       )}
+      <PlanSwitches plan={plan} repos={repos} />
+      <PlanMoves plan={plan} busy={busy} limit={limit} onFree={(port, holder) => setFreeing({ port, holder })} />
       {plan.warnings.length === 0 ? null : (
         <ul className={styles.warnings}>
           {plan.warnings.map((w) => (
@@ -303,13 +331,25 @@ export function PlanPreviewDialog({
             setBusy(true);
             void startStack(projectId, { ...thread, selected, pins }).then((session) => {
               setBusy(false);
-              if (session) onClose();
+              if (!session) return;
+              onStarted?.();
+              onClose();
             });
           }}
         >
           Start {startable} {startable === 1 ? "service" : "services"}
         </Button>
       </div>
+      {freeing === undefined ? null : (
+        <ConfirmDialog
+          title={`Stop ${freeing.holder}?`}
+          body={`It is listening on :${freeing.port}.`}
+          confirmLabel="Stop"
+          danger
+          onCancel={() => setFreeing(undefined)}
+          onConfirm={() => void free(freeing.port)}
+        />
+      )}
     </Dialog>
   );
 }

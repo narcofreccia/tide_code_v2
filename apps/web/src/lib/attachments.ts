@@ -1,7 +1,7 @@
-import type { AttachmentRef } from "@tide/contracts";
+import type { AttachmentRef, ImageBlob } from "@tide/contracts";
 import { call } from "../state/model.ts";
 import type { DraftFile } from "../state/drafts.ts";
-import { isInlineImage } from "./images.ts";
+import { isInlineImage, type PendingImage } from "./images.ts";
 
 /**
  * Non-image files the composer attaches. They are written into the thread's cwd by
@@ -10,6 +10,10 @@ import { isInlineImage } from "./images.ts";
  */
 export const MAX_FILES = 10;
 export const MAX_FILES_BYTES = 20 * 1024 * 1024;
+/** Raw byte budget per `attachments.upload` WS frame (~10.7 MB base64, safely under the 16 MB Bun/relay cap). */
+export const UPLOAD_BATCH_BYTES = 8 * 1024 * 1024;
+/** Total base64 budget for inline images in a single `turn.request`/`turn.steer` frame (~6 MB raw); above this, images upload one-by-one as blobs. */
+export const INLINE_IMAGES_BASE64_CAP = 8 * 1024 * 1024;
 
 export type { DraftFile };
 
@@ -129,6 +133,24 @@ function readBase64(file: Blob, name: string): Promise<string> {
   });
 }
 
+/** Splits pending files into batches under `UPLOAD_BATCH_BYTES` so no single WS frame hits the 16 MB cap. */
+export function batchFiles(files: readonly DraftFile[], maxBytes = UPLOAD_BATCH_BYTES): DraftFile[][] {
+  const batches: DraftFile[][] = [];
+  let current: DraftFile[] = [];
+  let sum = 0;
+  for (const file of files) {
+    if (current.length > 0 && sum + file.bytes > maxBytes) {
+      batches.push(current);
+      current = [];
+      sum = 0;
+    }
+    current.push(file);
+    sum += file.bytes;
+  }
+  if (current.length > 0) batches.push(current);
+  return batches;
+}
+
 /** Writes the pending files into the thread cwd; throws (with a readable message) on any failure. */
 export async function uploadFiles(threadId: string, files: readonly DraftFile[]): Promise<AttachmentRef[]> {
   if (files.length === 0) return [];
@@ -136,11 +158,35 @@ export async function uploadFiles(threadId: string, files: readonly DraftFile[])
   if (missing.length > 0) {
     throw new Error(`re-attach ${missing.map((f) => f.name).join(", ")}: file contents are not kept across reloads`);
   }
-  const payload = await Promise.all(
-    files.map(async (f) => ({ name: f.name, mediaType: f.mediaType, data: await readBase64(blobs.get(f.id) as File, f.name) })),
-  );
-  const { attachments } = await call("attachments.upload", { threadId, files: payload });
-  return attachments;
+  const refs: AttachmentRef[] = [];
+  for (const batch of batchFiles(files)) {
+    const payload = await Promise.all(
+      batch.map(async (f) => ({ name: f.name, mediaType: f.mediaType, data: await readBase64(blobs.get(f.id) as File, f.name) })),
+    );
+    const { attachments } = await call("attachments.upload", { threadId, files: payload });
+    refs.push(...attachments);
+  }
+  return refs;
+}
+
+/** True when sending `images` inline in one `turn.request`/`turn.steer` frame would risk the 16 MB WS frame cap. */
+export function shouldUploadImages(images: readonly Pick<PendingImage, "data">[]): boolean {
+  let total = 0;
+  for (const image of images) {
+    total += image.data.length;
+    if (total > INLINE_IMAGES_BASE64_CAP) return true;
+  }
+  return false;
+}
+
+/** Uploads pasted images one by one into the server's blob store, keeping every WS frame under ~7 MB. */
+export async function uploadImages(threadId: string, images: readonly Pick<PendingImage, "mediaType" | "data">[]): Promise<ImageBlob[]> {
+  const uploaded: ImageBlob[] = [];
+  for (const image of images) {
+    const { image: blob } = await call("images.upload", { threadId, image: { mediaType: image.mediaType, data: image.data } });
+    uploaded.push(blob);
+  }
+  return uploaded;
 }
 
 /** Intercepts a big text paste: returns the file to attach, or undefined to let the textarea take it. */

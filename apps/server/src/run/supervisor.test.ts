@@ -4,7 +4,8 @@ import type { HostListener, ListeningPort } from "../workspace/ports.ts";
 import { fakeBackend } from "../workspace/pty/fakeBackend.ts";
 import type { TreeSignal } from "../workspace/pty/killTree.ts";
 import { PtyManager } from "../workspace/pty/manager.ts";
-import { RunSupervisor } from "./supervisor.ts";
+import type { CheckoutResolver } from "./checkouts.ts";
+import { DEPS_MISSING, RunSupervisor } from "./supervisor.ts";
 
 /** Manual clock shared by the pty command delay and the supervisor's sleeps. */
 function clock() {
@@ -63,11 +64,13 @@ interface SetupOptions {
   threads?: Record<string, { projectId: string; worktreePath?: string; branch?: string }>;
   exists?: (path: string) => Promise<boolean>;
   provision?: (sourceRoot: string, worktreePath: string) => Promise<unknown>;
+  checkouts?: CheckoutResolver;
+  links?: { id: string; path: string; label: string }[];
 }
 
-/** The root repo moved to `rootPath` when the supervisor asks for a worktree. */
-const atRoot = (repos: RunRepo[], rootPath: string | undefined): RunRepo[] =>
-  rootPath === undefined ? repos : repos.map((r) => (r.repoId === "root" ? { ...r, path: rootPath } : r));
+/** Repos moved to the checkouts the supervisor asks for. */
+const atPaths = (repos: RunRepo[], paths: Record<string, string> | undefined): RunRepo[] =>
+  paths === undefined ? repos : repos.map((r) => (paths[r.repoId] !== undefined ? { ...r, path: paths[r.repoId] as string } : r));
 
 function setup(repos: RunRepo[], opts: SetupOptions = {}) {
   const c = clock();
@@ -76,7 +79,7 @@ function setup(repos: RunRepo[], opts: SetupOptions = {}) {
   const state = { listeners: [] as HostListener[], owned: [] as ListeningPort[], listCalls: [] as { pids: number[]; fresh: boolean | undefined }[] };
   const killed: [number, TreeSignal][] = [];
   const alivePids = new Set<number>();
-  const model = { projects: { p1: { id: "p1", title: "P", rootPath: "/src/backend", createdAt: 0, updatedAt: 0 } }, threads: opts.threads ?? {} } as unknown as ReadModel;
+  const model = { projects: { p1: { id: "p1", title: "P", rootPath: "/src/backend", createdAt: 0, updatedAt: 0, ...(opts.links !== undefined ? { links: opts.links } : {}) } }, threads: opts.threads ?? {} } as unknown as ReadModel;
   const rootPaths: (string | undefined)[] = [];
   const provisioned: [string, string][] = [];
   const sup = new RunSupervisor({
@@ -88,10 +91,11 @@ function setup(repos: RunRepo[], opts: SetupOptions = {}) {
       },
       listeners: async () => state.listeners,
     },
-    profilesFor: async (_projectId, rootPath) => {
-      rootPaths.push(rootPath);
-      return atRoot(repos, rootPath);
+    profilesFor: async (_projectId, paths) => {
+      rootPaths.push(paths?.["root"]);
+      return atPaths(repos, paths);
     },
+    ...(opts.checkouts !== undefined ? { checkouts: opts.checkouts } : {}),
     ...(opts.exists !== undefined ? { exists: opts.exists } : {}),
     provision:
       opts.provision ??
@@ -357,24 +361,25 @@ describe("RunSupervisor", () => {
       expect(t.fake.handles[1]?.spec.cwd).toBe("/wt/feat");
     });
 
-    it("blocks a plan from another checkout while a stack runs, and start refuses unless forced", async () => {
-      const t = setup([repo("backend", [svc("api")])], { threads });
+    it("moves a running root repo to another checkout instead of blocking, on the same port", async () => {
+      const t = setup([repo("backend", [svc("api", { listens: [{ name: "http", port: 8000, how: "env", envVar: "PORT" }] })])], { threads });
       await t.sup.start("p1");
       await t.settle();
+      // the running service holds its port: the move must not call that a conflict
+      t.state.listeners = [{ port: 8000, pid: stateOf(t.sup, "backend.api")?.pid ?? 0, command: "api", cwd: "/src/backend" }];
       const plan = await t.sup.plan("p1", { threadId: "t1" });
-      expect(plan.status).toBe("blocked");
-      expect(plan.conflicts).toContainEqual({ key: "backend.*", port: 0, with: "main checkout", reason: "stack already running from main checkout; stop it first" });
-      await expect(t.sup.start("p1", { threadId: "t1" })).rejects.toMatchObject({ code: "conflict" });
-      // the same checkout is no conflict
-      expect((await t.sup.plan("p1", { threadId: "t2" })).status).toBe("ok");
-    });
-
-    it("names the worktree's branch when the running stack is the worktree's", async () => {
-      const t = setup([repo("backend", [svc("api")])], { threads });
-      await t.sup.start("p1", { threadId: "t1" });
+      expect(plan.conflicts).toEqual([]);
+      expect(plan.moves ?? []).toEqual([]);
+      expect(plan.status).toBe("ok");
+      expect(plan.switches).toEqual([{ repoId: "root", from: { path: "/src/backend" }, to: { path: "/wt/feat", branch: "tide/feat" }, keys: ["backend.api"] }]);
+      t.fake.handles[0]?.diesOn.add("SIGINT");
+      const session = await t.sup.start("p1", { threadId: "t1" });
       await t.settle();
-      const plan = await t.sup.plan("p1");
-      expect(plan.conflicts[0]?.reason).toBe("stack already running from tide/feat; stop it first");
+      expect(session.worktree).toEqual({ threadId: "t1", path: "/wt/feat", branch: "tide/feat" });
+      expect(t.fake.handles[1]?.spec.cwd).toBe("/wt/feat");
+      expect(stateOf(t.sup, "backend.api")?.ports).toEqual({ http: 8000 });
+      // the same checkout is no switch
+      expect((await t.sup.plan("p1", { threadId: "t1" })).switches).toBeUndefined();
     });
 
     it("says dependencies are missing when a root service dies at once in a worktree without node_modules", async () => {
@@ -417,6 +422,86 @@ describe("RunSupervisor", () => {
       const broken = setup([repo("backend", [svc("api")])], { threads, provision: async () => Promise.reject(new Error("disk full")) });
       const session = await broken.sup.start("p1", { threadId: "t1" });
       expect(Object.keys(session.services)).toEqual(["backend.api"]);
+    });
+  });
+
+  describe("checkouts", () => {
+    const links = [{ id: "frontend", path: "/src/frontend", label: "frontend" }];
+    // the resolver honours a per-call override only (stored choices are run/checkouts.ts's business)
+    const resolver: CheckoutResolver = {
+      resolve: async (_projectId, _threadId, { override }) => {
+        const pick = override?.["frontend"];
+        if (pick?.kind !== "path") return { checkouts: {}, warnings: [] };
+        return { checkouts: { frontend: { path: pick.path, branch: "feat" } }, warnings: ["frontend: a note"] };
+      },
+    };
+    const stack = () =>
+      setup(
+        [
+          repo("backend", [svc("api", { listens: [{ name: "http", port: 8000, how: "env", envVar: "PORT" }] })]),
+          repo("frontend", [svc("web", { kind: "vite", listens: [{ name: "http", port: 5173, how: "env", envVar: "PORT" }] })]),
+        ],
+        { links, checkouts: resolver },
+      );
+
+    it("a start of one service keeps the running ones in the session's plan, so a later switch and restart still find them", async () => {
+      const t = stack();
+      await t.sup.start("p1", { selected: ["frontend.web"] });
+      await t.settle();
+      const session = await t.sup.start("p1", { selected: ["backend.api"] });
+      await t.settle();
+      expect(session.plan?.rows.map((r) => r.key).sort()).toEqual(["backend.api", "frontend.web"]);
+      expect(t.fake.handles).toHaveLength(2);
+
+      const to = { kind: "path" as const, path: "/co/frontend-feat" };
+      t.fake.handles[0]?.diesOn.add("SIGINT");
+      const switched = await t.sup.start("p1", { selected: ["backend.api"], checkouts: { frontend: to } });
+      await t.settle();
+      expect(switched.plan?.switches?.map((s) => s.keys)).toEqual([["frontend.web"]]);
+      expect(t.fake.handles[2]?.spec.cwd).toBe("/co/frontend-feat");
+
+      t.fake.handles[1]?.diesOn.add("SIGINT");
+      await t.sup.restart("p1", "backend.api");
+      await t.settle();
+      expect(t.fake.handles).toHaveLength(4);
+    });
+
+    it("moves only the switched repo's services, on the same ports; the other repo keeps its terminal", async () => {
+      const t = stack();
+      await t.sup.start("p1");
+      await t.settle();
+      const api = stateOf(t.sup, "backend.api");
+      const to = { kind: "path" as const, path: "/co/frontend-feat" };
+      const plan = await t.sup.plan("p1", { checkouts: { frontend: to } });
+      expect(plan).toMatchObject({ status: "ok", checkouts: { frontend: { path: "/co/frontend-feat", branch: "feat" } } });
+      expect(plan.warnings).toContain("frontend: a note");
+      expect(plan.switches).toEqual([{ repoId: "frontend", from: { path: "/src/frontend" }, to: { path: "/co/frontend-feat", branch: "feat" }, keys: ["frontend.web"] }]);
+
+      t.fake.handles[1]?.diesOn.add("SIGINT");
+      const session = await t.sup.start("p1", { checkouts: { frontend: to } });
+      await t.settle();
+      expect(t.fake.handles).toHaveLength(3);
+      expect(t.fake.handles[1]?.signals).toEqual(["SIGINT"]);
+      expect(t.fake.handles[2]?.spec.cwd).toBe("/co/frontend-feat");
+      expect(t.fake.handles[2]?.spec.env["PORT"]).toBe("5173");
+      expect(stateOf(t.sup, "backend.api")).toMatchObject({ ptyId: api?.ptyId, pid: api?.pid });
+      expect(session.checkouts).toEqual({ frontend: { path: "/co/frontend-feat", branch: "feat" } });
+      expect(session.worktree).toBeUndefined();
+
+      // a restart stays on the session's checkouts; the dependency hint now covers the linked repo
+      t.fake.handles[2]?.diesOn.add("SIGINT");
+      await t.sup.restart("p1", "frontend.web");
+      await t.settle();
+      expect(t.fake.handles[3]?.spec.cwd).toBe("/co/frontend-feat");
+    });
+
+    it("says dependencies are missing for a linked repo running from another checkout", async () => {
+      const t = setup([repo("frontend", [svc("web", { kind: "vite" })])], { links, checkouts: resolver, exists: async () => false });
+      await t.sup.start("p1", { checkouts: { frontend: { kind: "path", path: "/co/f" } } });
+      await t.settle();
+      t.fake.handles[0]?.exit(1);
+      await t.settle();
+      expect(stateOf(t.sup, "frontend.web")?.reason).toBe(DEPS_MISSING);
     });
   });
 });

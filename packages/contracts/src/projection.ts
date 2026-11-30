@@ -178,12 +178,13 @@ function requestTurn(model: ReadModel, turn: Turn, userMessage: Message, mut: bo
   }
   // a queued turn waits its turn: the running one keeps latestTurnId until it settles
   if (turn.status === "queued") return withThread(next, turn.threadId, { updatedAt: turn.requestedAt }, mut);
-  // a new turn reopens a settled thread: there is something to look at again
+  // a new turn reopens a settled thread and clears any manual board pin so the board never rots
   const started = next.threads[turn.threadId];
-  if (started?.settledAt !== undefined) {
+  if (started && (started.settledAt !== undefined || started.boardColumn !== undefined)) {
     const t: Thread = { ...started };
     delete t.settledAt;
     delete t.settleReason;
+    delete t.boardColumn;
     next = patchModel(next, { threads: put(next.threads, t.id, t, mut) }, mut);
   }
   return withThread(next, turn.threadId, { latestTurnId: turn.id, status: "running", updatedAt: turn.requestedAt }, mut);
@@ -459,25 +460,30 @@ function projectEvent(model: ReadModel, event: DomainEvent, mut: boolean, state?
     }
     case "pr.updated": {
       const t = model.threads[event.threadId];
-      const patch: Partial<Thread> = { pr: event.pr, updatedAt: event.pr.updatedAt };
+      if (!t) return model;
+      const next: Thread = { ...t, pr: event.pr, updatedAt: event.pr.updatedAt };
       // R10: the forge's merge time when it reports one, else the poll time
-      if (event.pr.state === "merged" && t?.mergedAt === undefined) patch.mergedAt = event.pr.mergedAt ?? event.pr.updatedAt;
-      if (t?.prWatch) patch.prWatch = { ...t.prWatch, lastCheckedAt: event.pr.updatedAt };
-      return withThread(model, event.threadId, patch, mut);
+      if (event.pr.state === "merged") {
+        if (t.mergedAt === undefined) next.mergedAt = event.pr.mergedAt ?? event.pr.updatedAt;
+        delete next.boardColumn;
+      }
+      if (t.prWatch) next.prWatch = { ...t.prWatch, lastCheckedAt: event.pr.updatedAt };
+      return patchModel(model, { threads: put(model.threads, t.id, next, mut) }, mut);
     }
     case "merge.requested":
       return withThread(model, event.threadId, { merge: { status: "merging", strategy: event.strategy, at: event.at }, updatedAt: event.at }, mut);
-    case "merge.completed":
-      return withThread(
-        model,
-        event.threadId,
-        {
-          merge: { status: "merged", strategy: event.strategy, at: event.at, ...(event.sha !== undefined ? { sha: event.sha } : {}) },
-          mergedAt: event.at,
-          updatedAt: event.at,
-        },
-        mut,
-      );
+    case "merge.completed": {
+      const t = model.threads[event.threadId];
+      if (!t) return model;
+      const next: Thread = {
+        ...t,
+        merge: { status: "merged", strategy: event.strategy, at: event.at, ...(event.sha !== undefined ? { sha: event.sha } : {}) },
+        mergedAt: event.at,
+        updatedAt: event.at,
+      };
+      delete next.boardColumn;
+      return patchModel(model, { threads: put(model.threads, t.id, next, mut) }, mut);
+    }
     case "merge.conflicted":
       return withThread(model, event.threadId, { merge: { status: "conflicted", strategy: event.strategy, files: event.files, at: event.at }, updatedAt: event.at }, mut);
     case "merge.failed":
@@ -792,8 +798,21 @@ function projectEvent(model: ReadModel, event: DomainEvent, mut: boolean, state?
     }
     case "thread.snoozed":
       return withThread(model, event.threadId, { snoozedUntil: event.until, updatedAt: event.at }, mut);
-    case "thread.settled":
-      return withThread(model, event.threadId, { settledAt: event.at, settleReason: event.reason, updatedAt: event.at }, mut);
+    case "thread.settled": {
+      const t = model.threads[event.threadId];
+      if (!t) return model;
+      const next: Thread = { ...t, settledAt: event.at, settleReason: event.reason, updatedAt: event.at };
+      delete next.boardColumn;
+      return patchModel(model, { threads: put(model.threads, t.id, next, mut) }, mut);
+    }
+    case "thread.board.changed": {
+      const t = model.threads[event.threadId];
+      if (!t) return model;
+      const next: Thread = { ...t, updatedAt: event.at };
+      if (event.column === null) delete next.boardColumn;
+      else next.boardColumn = event.column;
+      return patchModel(model, { threads: put(model.threads, t.id, next, mut) }, mut);
+    }
     case "thread.unsettled": {
       const t = model.threads[event.threadId];
       if (!t) return model;

@@ -1,4 +1,4 @@
-import type { RunSummary } from "@tide/client";
+import { checkoutLabel, type RunSummary } from "@tide/client";
 import { useUi } from "../../../state/ui.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -25,11 +25,10 @@ export const ROOT_PILL_TITLE = "the project's own repo runs from this thread's w
 
 /** What the root repo runs from: the worktree's branch (its folder name without one), or "main checkout". */
 export function rootLabel(root: { path: string; branch?: string | undefined } | undefined): string {
-  if (root === undefined) return "main checkout";
-  return root.branch ?? root.path.split(/[\\/]/).filter(Boolean).at(-1) ?? root.path;
+  return checkoutLabel(root, "main checkout");
 }
 
-/** Branch pill: which checkout of the project's own repo the stack runs from. */
+/** Branch pill of the plan dialog: which checkout of the project's own repo the stack runs from. */
 export function RootPill({ label }: { label: string }) {
   return (
     <Pill size="sm" title={ROOT_PILL_TITLE} className={styles.rootPill}>
@@ -43,12 +42,12 @@ export function RootPill({ label }: { label: string }) {
 export function StackHeader({
   summary,
   selectedCount,
-  root,
   starting,
   canStart = true,
   collapsed,
   onToggleCollapsed,
   onStart,
+  onReview,
   onStopAll,
   onRefresh,
   onRescan,
@@ -57,15 +56,16 @@ export function StackHeader({
   summary: RunSummary;
   /** shown as the total before anything runs */
   selectedCount: number;
-  /** branch pill text ("main checkout" or the worktree's branch); no pill when absent */
-  root?: string | undefined;
   starting: boolean;
   /** false when the server has no `run.*`: Start stack is hidden */
   canStart?: boolean;
   /** strip mode only: the header folds the rows away */
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
+  /** one click: starts at once when the plan is clean, else opens it */
   onStart: () => void;
+  /** always opens the plan dialog */
+  onReview?: () => void;
   onStopAll: () => void;
   onRefresh: () => void;
   onRescan: () => void;
@@ -89,7 +89,6 @@ export function StackHeader({
         <Pill size="sm" tone={summaryTone(summary)} title="Services up in this stack">
           {summary.up}/{total} up
         </Pill>
-        {root === undefined ? null : <RootPill label={root} />}
       </span>
       <span className={styles.headerActions}>
         {canStart ? (
@@ -110,6 +109,19 @@ export function StackHeader({
         <Popover label={<Icon name="more" label="More run actions" />} title="More run actions" variant="quiet" align="end">
           {(close) => (
             <div className={styles.menu}>
+              {canStart && onReview !== undefined ? (
+                <Button
+                  variant="quiet"
+                  disabled={selectedCount === 0 || limit !== undefined}
+                  title={limit}
+                  onClick={() => {
+                    close();
+                    onReview();
+                  }}
+                >
+                  Review plan…
+                </Button>
+              ) : null}
               <Button
                 variant="quiet"
                 disabled={limit !== undefined}

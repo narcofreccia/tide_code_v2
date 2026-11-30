@@ -351,6 +351,19 @@ narrows what a stolen device token can do directly; it is not a sandbox.
 The transport on the LAN is plain HTTP and WebSocket: anyone who can watch the network sees
 tickets and traffic. Use a network you trust, Tailscale, or the relay behind TLS.
 
+## Mobile / Background Web Push
+
+The server implements Web Push without dependencies: `node:crypto` creates VAPID keys and signs
+RFC 8292 authorization, and encrypts payloads with `aes128gcm` (RFC 8291). It stores keys in
+`<dataDir>/vapid.json` and subscriptions in `<dataDir>/push-subscriptions.json`, both mode 0600.
+The `push.*` RPCs (public key, subscribe, unsubscribe, test) are available to paired `limited`
+devices. `PushReactor` sends notices for pending approvals and questions, proposed plans, turn
+errors, and usage limits; endpoints returning 404 or 410 are pruned.
+
+The web app is installable as a PWA via `manifest.webmanifest`; `sw.js` displays push notices and
+opens their thread when tapped. **Settings › Notifications** lets each device enable or disable
+push notifications.
+
 ### `tide token rotate`
 
 Writes a new master token to `<TIDE_HOME>/server.json` (every other field kept; 0600, through a temp

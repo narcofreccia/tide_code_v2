@@ -1,4 +1,4 @@
-import { BUNDLED_PROVIDER_KINDS, type AttachmentRef, type DomainEvent, type EventOf, type ImageInput, type Message, type ProviderKind, type RuntimeMode, type Turn, type UserSettings } from "@tide/contracts";
+import { BUNDLED_PROVIDER_KINDS, type AttachmentRef, type DomainEvent, type EventOf, type ImageInput, type Message, type ProviderKind, type RuntimeMode, type StoredImage, type Turn, type UserSettings } from "@tide/contracts";
 
 /** The user settings the decider reads (supplied by the engine from `SettingsStore`). */
 export interface DecideDefaults {
@@ -79,11 +79,12 @@ export const imageExt = (mediaType: string): string => IMAGE_EXT[mediaType.toLow
  * Attachment metadata kept on a user message (the image bytes ride only on the event; files are on disk).
  * R22: each image also names the copy the provider reactor saves at `.tide/attachments/<messageId>/image-<n>.<ext>`.
  */
-export function attachmentsOf(images: ImageInput[] | undefined, files: AttachmentRef[] | undefined, messageId: string): Pick<Message, "attachments"> {
+export function attachmentsOf(images: StoredImage[] | undefined, files: AttachmentRef[] | undefined, messageId: string): Pick<Message, "attachments"> {
   const list = [
     ...(images ?? []).map((img, i) => {
       const name = `image-${i + 1}.${imageExt(img.mediaType)}`;
-      return { mediaType: img.mediaType, bytes: Math.floor((img.data.length * 3) / 4), name, path: `.tide/attachments/${messageId}/${name}`, inline: true };
+      const bytes = "data" in img ? Math.floor((img.data.length * 3) / 4) : (img.bytes ?? 0);
+      return { mediaType: img.mediaType, bytes, name, path: `.tide/attachments/${messageId}/${name}`, inline: true };
     }),
     ...(files ?? []).map((f) => ({ mediaType: f.mediaType, bytes: f.bytes, name: f.name, path: f.path, ...(f.lines !== undefined ? { lines: f.lines } : {}) })),
   ];

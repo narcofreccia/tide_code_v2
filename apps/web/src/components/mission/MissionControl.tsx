@@ -1,6 +1,8 @@
 import { selectProjects, selectRepoGroups } from "@tide/client";
 import { useModel } from "../../state/model.ts";
 import { useUi } from "../../state/ui.ts";
+import { BoardView } from "../board/BoardView.tsx";
+import { Button } from "../ui/Button.tsx";
 import { InboxColumn } from "./InboxColumn.tsx";
 import { LimitedSection, SnoozedSection } from "./LimitedSection.tsx";
 import { Fragment } from "react";
@@ -28,6 +30,8 @@ export function MissionControl() {
   const model = useModel((s) => s.model);
   const ready = useModel((s) => s.ready);
   const selectedProjectId = useUi((s) => s.selectedProjectId);
+  const missionTab = useUi((s) => s.missionTab);
+  const setMissionTab = useUi((s) => s.setMissionTab);
   const projects = selectProjects(model).filter(
     (p) => selectedProjectId === null || p.id === selectedProjectId,
   );
@@ -45,6 +49,20 @@ export function MissionControl() {
             {scoped === undefined ? "All projects" : (model.projects[scoped]?.title ?? "—")}
           </span>
         </div>
+        <div className={styles.tabs} role="tablist" aria-label="Mission Control view">
+          {(["overview", "board"] as const).map((tab) => (
+            <Button
+              key={tab}
+              variant="quiet"
+              role="tab"
+              aria-selected={missionTab === tab}
+              data-active={missionTab === tab ? "true" : undefined}
+              onClick={() => setMissionTab(tab)}
+            >
+              {tab === "overview" ? "Overview" : "Board"}
+            </Button>
+          ))}
+        </div>
         <div className={styles.headTotals}>
           <ProjectTotals aggregate {...(scoped === undefined ? {} : { projectId: scoped })} />
         </div>
@@ -54,6 +72,8 @@ export function MissionControl() {
         <Skeleton rows={6} label="Loading Mission Control" />
       ) : projects.length === 0 ? (
         <MissionEmpty />
+      ) : missionTab === "board" ? (
+        <BoardView {...(scoped === undefined ? {} : { projectId: scoped })} />
       ) : (
         <>
           {gettingStarted ? <MissionEmpty /> : null}

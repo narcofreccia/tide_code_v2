@@ -5,8 +5,11 @@ import { PreviewTab, normalizePreviewUrl, previewSandbox } from "./PreviewTab.ts
 import { activeTab, openPreviewTab, resetWorkbench, threadTabs } from "../../../state/workbench.ts";
 import { attachFakeStore, makeThread, mockRpc, mockStream, modelWith, resetUi } from "../../../testHarness.ts";
 import { useModel } from "../../../state/model.ts";
-import { resetRun } from "../../../state/run.ts";
+import { resetRun, useRun } from "../../../state/run.ts";
 import { emptyReadModel } from "@tide/contracts";
+import { act, waitFor } from "@testing-library/react";
+import { getDraft } from "../../../state/drafts.ts";
+import { formatInspectedElement } from "./inspectPrompt.ts";
 import { useEnvironments } from "../../../state/environments.ts";
 
 const owners = vi.hoisted(() => ({ projects: {} as Record<string, string>, threads: {} as Record<string, string> }));
@@ -87,13 +90,19 @@ describe("Preview", () => {
     expect(normalizePreviewUrl(" https://x.dev ")).toBe("https://x.dev");
   });
 
-  it("puts the project's run stack under the empty state and above a live preview", async () => {
+  it("offers a one-click Run stack in the empty state (no embedded panel), and the strip above a live preview", async () => {
     attachFakeStore(modelWith({ threads: { t1: makeThread("t1", { projectId: "p1" }) } }));
-    mockRpc({ "ports.list": () => ({ ports: [] }), "run.profiles.get": () => ({ repos: [] }) });
+    // no profile: nothing to start, so the click opens the Run panel instead
+    const rpc = mockRpc({ "ports.list": () => ({ ports: [] }), "run.profiles.get": () => ({ repos: [] }) });
     mockStream();
     render(<PreviewMenu threadId="t1" />);
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
-    expect(await screen.findByLabelText("Run stack")).toBeDefined();
+    const run = await screen.findByRole("button", { name: /Run stack/ });
+    expect(screen.queryByLabelText("Run stack")).toBeNull();
+    fireEvent.click(run);
+    expect(screen.queryByText(NO_SERVER)).toBeNull();
+    await waitFor(() => expect(useRun.getState().panelOpen.t1).toBe(true));
+    expect(rpc).toHaveBeenCalledWith("run.profiles.get", { projectId: "p1" });
     cleanup();
     render(<PreviewTab threadId="t1" url="http://localhost:3000" />);
     const strip = screen.getByLabelText("Run stack");
@@ -116,5 +125,73 @@ describe("Preview", () => {
     expect(note.className).toMatch(/note/);
     const form = screen.getByLabelText("Preview a URL").closest("form") as HTMLFormElement;
     expect(form.textContent).toContain(SERVER_HELP);
+  });
+
+  describe("Proxy and Inspect", () => {
+    const ticket = { ticket: "tk", expiresAt: Date.now() + 60_000, pathPrefix: "/api/preview/tk/3000/" };
+    const element = {
+      selector: "#root > button:nth-of-type(1)",
+      tag: "button",
+      outerHTML: "<button>Go</button>",
+      computedStyles: { color: "red" },
+      boundingBox: { x: 1, y: 2, width: 30, height: 10 },
+      consoleErrors: ["boom"],
+    };
+    const frameOf = () => screen.getByTitle("Preview") as HTMLIFrameElement;
+    const message = (source: MessageEventSource | null, data: unknown) =>
+      act(() => {
+        window.dispatchEvent(new MessageEvent("message", { data, source }));
+      });
+
+    it("Proxy fetches a ticket and rewrites the iframe src; off restores the direct URL", async () => {
+      const rpc = mockRpc({ "preview.ticket": () => ticket });
+      render(<PreviewTab threadId="t1" url="http://localhost:3000/app?x=1" />);
+      expect(frameOf().getAttribute("src")).toBe("http://localhost:3000/app?x=1");
+      const proxy = screen.getByRole("button", { name: "Proxy" });
+      expect(proxy.getAttribute("aria-pressed")).toBe("false");
+      fireEvent.click(proxy);
+      await waitFor(() => expect(frameOf().getAttribute("src")).toContain("/api/preview/tk/3000/app?x=1"));
+      expect(rpc).toHaveBeenCalledWith("preview.ticket", { port: 3000 });
+      expect(frameOf().getAttribute("src")).not.toContain("__tide_inspect");
+      fireEvent.click(proxy);
+      expect(frameOf().getAttribute("src")).toBe("http://localhost:3000/app?x=1");
+    });
+
+    it("shows an inline error when the ticket is refused", async () => {
+      mockRpc({ "preview.ticket": () => { throw new Error("cannot proxy Tide's own port"); } });
+      render(<PreviewTab threadId="t1" url="http://localhost:3000" />);
+      fireEvent.click(screen.getByRole("button", { name: "Proxy" }));
+      expect((await screen.findByRole("alert")).textContent).toContain("own port");
+      expect(frameOf().getAttribute("src")).toBe("http://localhost:3000");
+    });
+
+    it("disables both toggles when the URL has no port", () => {
+      render(<PreviewTab threadId="t1" url="http://example.com" />);
+      expect((screen.getByRole("button", { name: "Proxy" }) as HTMLButtonElement).disabled).toBe(true);
+      expect((screen.getByRole("button", { name: "Inspect" }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("Inspect turns Proxy on, loads with the nonce, and adds a picked element to the composer", async () => {
+      mockRpc({ "preview.ticket": () => ticket });
+      render(<PreviewTab threadId="t1" url="http://localhost:3000/" />);
+      fireEvent.click(screen.getByRole("button", { name: "Inspect" }));
+      await waitFor(() => expect(frameOf().getAttribute("src")).toContain("__tide_inspect=1"));
+      expect(screen.getByRole("button", { name: "Proxy" }).getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByRole("button", { name: "Inspect" }).getAttribute("aria-pressed")).toBe("true");
+      const nonce = new URL(frameOf().getAttribute("src") as string).searchParams.get("__tide_nonce") as string;
+      expect(nonce).toMatch(/^[a-z0-9]+$/i);
+      const win = frameOf().contentWindow as Window;
+
+      message(win, { type: "tide:inspect-select", nonce: "wrong", element });
+      message(window, { type: "tide:inspect-select", nonce, element });
+      expect(getDraft("t1")?.text ?? "").toBe("");
+
+      message(win, { type: "tide:inspect-select", nonce, element });
+      expect(getDraft("t1")?.text).toBe(formatInspectedElement(element, "http://localhost:3000/"));
+      expect(screen.getByText("Element added to composer")).toBeDefined();
+
+      message(win, { type: "tide:inspect-paused", nonce });
+      expect(screen.getByRole("button", { name: "Inspect" }).getAttribute("aria-pressed")).toBe("false");
+    });
   });
 });

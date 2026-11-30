@@ -30,3 +30,18 @@
 .hunk { color: var(--accent); }
 .meta { color: var(--muted); }
 .context { color: var(--text); }
+.linesWrap { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.lineNo {
+  display: inline-block;
+  min-width: 3ch;
+  margin-right: var(--sp-2);
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  font: inherit;
+  text-align: right;
+  cursor: pointer;
+}
+.lineNo:hover { color: var(--accent); }
+.lineNoOn { color: var(--accent); font-weight: 600; }

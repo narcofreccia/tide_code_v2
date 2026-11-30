@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PASTE_CHARS, PASTE_LINES, countLines, isBigPaste, pastedTextFile, MAX_FILES_BYTES, admitFiles, splitFiles } from "./attachments.ts";
+import { PASTE_CHARS, PASTE_LINES, countLines, isBigPaste, pastedTextFile, MAX_FILES_BYTES, INLINE_IMAGES_BASE64_CAP, UPLOAD_BATCH_BYTES, admitFiles, batchFiles, shouldUploadImages, splitFiles } from "./attachments.ts";
 
 const f = (id: string, bytes: number) => ({ id, name: `${id}.bin`, mediaType: "application/octet-stream", bytes });
 
@@ -17,6 +17,16 @@ describe("file attachment caps", () => {
     expect(splitFiles([png, pdf], false)).toEqual({ images: [], files: [png, pdf] });
     const photo = new File([""], "IMG_3.HEIC", { type: "image/heic" });
     expect(splitFiles([photo], true)).toEqual({ images: [photo], files: [] });
+  });
+
+  it("batches file uploads under UPLOAD_BATCH_BYTES and flags multi-image sends over INLINE_IMAGES_BASE64_CAP", () => {
+    const a = f("a", 5 * 1024 * 1024);
+    const b = f("b", 5 * 1024 * 1024);
+    const c = f("c", 2 * 1024 * 1024);
+    expect(batchFiles([a, b, c], UPLOAD_BATCH_BYTES).map((g) => g.map((x) => x.id))).toEqual([["a"], ["b", "c"]]);
+    const half = "A".repeat(Math.floor(INLINE_IMAGES_BASE64_CAP / 2));
+    expect(shouldUploadImages([{ data: half }, { data: half }])).toBe(false);
+    expect(shouldUploadImages([{ data: half }, { data: half }, { data: "A" }])).toBe(true);
   });
 });
 

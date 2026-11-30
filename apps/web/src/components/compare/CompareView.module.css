@@ -1,0 +1,25 @@
+.view { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); }
+.title { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.project { color: var(--muted); font-size: var(--fs-sm); }
+.prompt { flex-basis: 100%; margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty { margin: var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); align-items: stretch; }
+.grid[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.column { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.colHead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.word { font-size: var(--fs-sm); }
+.cost { margin-left: auto; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.branch { color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.stats { font-variant-numeric: tabular-nums; }
+.add { color: var(--st-ok, var(--accent)); }
+.del { color: var(--st-error, var(--muted)); }
+.files { margin: 0; padding: 0; list-style: none; font-family: var(--font-mono); font-size: var(--fs-xs); }
+.files li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note { color: var(--muted); font-size: var(--fs-sm); }
+.answer { flex: 1; min-height: 0; max-height: 240px; overflow: auto; font-size: var(--fs-sm); }
+.answer p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.chip { height: 20px; padding: 0 var(--sp-2); border: 1px solid var(--border); border-radius: var(--radius); background: transparent; color: var(--muted); font-size: var(--fs-xs); cursor: pointer; }
+.chip:hover { background: var(--surface-hover); color: var(--text); }

@@ -16,6 +16,7 @@ import { Board } from "../experts/Board.tsx";
 import { TerminalDrawer } from "./terminal/TerminalDrawer.tsx";
 import { AddMenu } from "./AddMenu.tsx";
 import { PreviewMenu } from "./preview/PreviewMenu.tsx";
+import { RunButton } from "./run/RunButton.tsx";
 import { PreviewTab } from "./preview/PreviewTab.tsx";
 import { SidePane } from "../thread/SidePane.tsx";
 import styles from "./Workbench.module.css";
@@ -48,6 +49,7 @@ function WorkbenchFor({ threadId, expertsSessionId }: { threadId: string; expert
           <Icon name="folder" size={14} />
           Files
         </button>
+        <RunButton threadId={threadId} />
         <PreviewMenu threadId={threadId} />
         <button
           type="button"

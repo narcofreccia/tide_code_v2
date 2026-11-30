@@ -39,6 +39,11 @@ export class NotARepositoryError extends Error {
 
 const shortId = (id: string): string => id.slice(-8).toLowerCase();
 
+/** `<title slug>-<id tail>`: the project's directory name under `<TIDE_HOME>/worktrees` and `<TIDE_HOME>/run-worktrees`. */
+export function projectSlug(project: Project): string {
+  return `${slugify(project.title) || slugify(basename(project.rootPath)) || "project"}-${project.id.slice(-6).toLowerCase()}`;
+}
+
 /**
  * Owns `<TIDE_HOME>/worktrees/<projectSlug>/<threadIdShort>`, one git worktree per thread
  * on branch `tide/<slug of the thread title>`, forked from whatever branch the project root
@@ -67,8 +72,25 @@ export class WorktreeManager {
 
   /** `<TIDE_HOME>/worktrees/<projectSlug>`: every thread worktree of `project` lives directly under it. */
   projectDir(project: Project): string {
-    const projectSlug = `${slugify(project.title) || slugify(basename(project.rootPath)) || "project"}-${project.id.slice(-6).toLowerCase()}`;
-    return join(this.#root, projectSlug);
+    return join(this.#root, projectSlug(project));
+  }
+
+  /**
+   * A run-only checkout (run/checkouts.ts): `git worktree add <path> <branch>` of an existing branch, no new
+   * branch, on the same per-repo lock as thread worktrees. A stale registration of `path` is pruned first.
+   */
+  async createRunCheckout(repoPath: string, path: string, branch: string): Promise<void> {
+    await this.#withLock(repoPath, async () => {
+      const git = this.#git(repoPath);
+      await mkdir(join(path, ".."), { recursive: true });
+      await git.tryRun(["worktree", "prune"]);
+      await git.run(["worktree", "add", path, branch]);
+    });
+  }
+
+  /** `git worktree remove` without `--force`: throws GitError when git refuses (local changes). */
+  async removeRunCheckout(repoPath: string, path: string): Promise<void> {
+    await this.#withLock(repoPath, async () => this.#git(repoPath).worktreeRemove(path, false));
   }
 
   /** Re-provisions `.worktreeinclude` files into an adopted worktree (copies only what is missing). */

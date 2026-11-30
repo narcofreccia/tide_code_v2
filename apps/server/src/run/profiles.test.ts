@@ -55,6 +55,45 @@ describe("loadRepoProfile", () => {
     expect(stale.profile?.services).toHaveLength(1);
   });
 
+  it("re-scans and saves a stale profile a scan wrote", async () => {
+    const root = await repoOnDisk("tide_frontend", tideFrontend);
+    const first = (await loadRepoProfile(root)).profile as RunProfile;
+    expect(first.services.find((s) => s.id === "web")?.listens[0]?.port).toBe(8081);
+    await writeFile(join(root, "vite.config.js"), "export default { server: { port: 9000 } }\n");
+    const fresh = await loadRepoProfile(root);
+    expect(fresh.stale).toBe(false);
+    expect(fresh.profile?.source).toBe("manifest");
+    expect(fresh.profile?.manifestHash).not.toBe(first.manifestHash);
+    expect(fresh.profile?.services.find((s) => s.id === "web")?.listens[0]?.port).toBe(9000);
+    const stored = JSON.parse(await readFile(join(root, RUN_JSON), "utf8")) as RunProfile;
+    expect(stored.manifestHash).toBe(fresh.profile?.manifestHash);
+  });
+
+  it("with write:false a stale scanned profile is refreshed in the result only", async () => {
+    const root = await repoOnDisk("tide_frontend", tideFrontend);
+    const first = (await loadRepoProfile(root)).profile as RunProfile;
+    await writeFile(join(root, "vite.config.js"), "export default { server: { port: 9000 } }\n");
+    const fresh = await loadRepoProfile(root, { write: false });
+    expect(fresh.stale).toBe(false);
+    expect(fresh.profile?.manifestHash).not.toBe(first.manifestHash);
+    const stored = JSON.parse(await readFile(join(root, RUN_JSON), "utf8")) as RunProfile;
+    expect(stored.manifestHash).toBe(first.manifestHash);
+  });
+
+  it("leaves a stale model, user or quickstart profile alone", async () => {
+    const root = await repoOnDisk("tide_frontend", tideFrontend);
+    const first = (await loadRepoProfile(root)).profile as RunProfile;
+    await writeFile(join(root, "vite.config.js"), "export default { server: { port: 9000 } }\n");
+    for (const source of ["model", "user"] as const) {
+      await writeFile(join(root, RUN_JSON), JSON.stringify({ ...first, source }));
+      const loaded = await loadRepoProfile(root);
+      expect(loaded).toMatchObject({ stale: true, profile: { source, manifestHash: first.manifestHash } });
+      expect((JSON.parse(await readFile(join(root, RUN_JSON), "utf8")) as RunProfile).source).toBe(source);
+    }
+    await writeFile(join(root, "QUICKSTART.md"), writeQuickstart("# Frontend\n", first));
+    expect(await loadRepoProfile(root)).toMatchObject({ stale: true, profile: { source: "quickstart" } });
+  });
+
   it("QUICKSTART block beats run.json; a broken block falls through with the error", async () => {
     const root = await repoOnDisk("tide_backend", tideBackend);
     const scanned = (await loadRepoProfile(root)).profile as RunProfile;

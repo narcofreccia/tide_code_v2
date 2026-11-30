@@ -75,3 +75,35 @@
 .revert { font-size: var(--fs-sm); }
 .groupList { list-style: none; margin: 0; padding: 0; }
 .flip { transform: rotate(180deg); }
+
+/* ---- review tracking ---- */
+.reviewRow { display: flex; align-items: center; }
+.reviewRow .row { flex: 1; min-width: 0; padding-left: 0; }
+.check {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  margin: 0 var(--sp-1) 0 var(--sp-2);
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--bg);
+  cursor: pointer;
+}
+.check:hover { border-color: var(--ok); }
+.checked { background: var(--ok); border-color: var(--ok); }
+.badge {
+  flex: 0 0 auto;
+  min-width: 14px;
+  padding: 0 4px;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+.reviewedCount { text-transform: none; letter-spacing: 0; font-weight: 400; }
