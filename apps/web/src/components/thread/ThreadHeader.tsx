@@ -20,6 +20,7 @@ import { RateLimitBadge } from "../ui/RateLimitBadge.tsx";
 import { StateGlyph } from "../ui/StatusGlyph.tsx";
 import { MergeGlyph, PrBadge } from "../ui/VcsBadges.tsx";
 import { MergeErrorNotice } from "../workbench/MergeAction.tsx";
+import { RunButton } from "../workbench/run/RunButton.tsx";
 import { threadStateKey, threadStateLabel } from "../../lib/vocab.ts";
 import { useBackgroundAgentCount } from "../../state/hooks.ts";
 import { useThreadEnvStatus } from "../../state/threadEnv.ts";
@@ -27,6 +28,7 @@ import { Pill } from "../ui/Pill.tsx";
 import { LiveLabel } from "./LiveLabel.tsx";
 import { QuotaChip } from "../quota/QuotaMeter.tsx";
 import { useTicker } from "../mission/useTicker.ts";
+import { useViewport } from "../../lib/useViewport.ts";
 import styles from "./ThreadHeader.module.css";
 
 /** Below this container width Terminal and Fork fold into the More menu. */
@@ -93,8 +95,9 @@ function hasChips(thread: Thread, delegates: number, held: boolean): boolean {
 }
 
 /**
- * One 32px row: state · title · branch on the left; Terminal, Fork and More on the right
- * (Terminal and Fork fold into More when narrow; Stop lives in the composer). Lineage, limits, rollback and delegates
+ * One 32px row: state · title · branch on the left; Run, Terminal, Fork and More on the right
+ * (Terminal and Fork fold into More when narrow; Stop lives in the composer). Run shows only while
+ * the workbench, whose header has it, is off screen: Chat focus, or a phone. Lineage, limits, rollback and delegates
  * get a 24px sub-row that is absent when there is nothing to show.
  */
 export function ThreadHeader({ thread }: { thread: Thread }) {
@@ -117,6 +120,9 @@ export function ThreadHeader({ thread }: { thread: Thread }) {
   const [menu, setMenu] = useState<MenuPosition | undefined>(undefined);
   const mainRef = useRef<HTMLDivElement>(null);
   const narrow = useNarrow(mainRef);
+  // one Run button per thread on screen: both would open the same panel (`useRun.panelOpen`)
+  const workbenchHidden = useUi((s) => s.focusMode === "thread");
+  const { phone } = useViewport();
   // the primary's drops have the app-wide banner; another machine's say so here
   const env = useThreadEnvStatus(thread.id);
   const machineOffline = !env.online && !env.primary;
@@ -142,6 +148,7 @@ export function ThreadHeader({ thread }: { thread: Thread }) {
           </Pill>
         ) : null}
         <div className={styles.actions}>
+          {workbenchHidden || phone ? <RunButton threadId={thread.id} /> : null}
           {narrow ? null : (
             <>
           <Button

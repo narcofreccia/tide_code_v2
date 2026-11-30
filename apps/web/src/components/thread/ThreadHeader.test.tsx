@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ThreadHeader } from "./ThreadHeader.tsx";
-import { attachFakeStore, makeThread, makeTurn, mockRpc, modelWith, resetUi } from "../../testHarness.ts";
+import { attachFakeStore, makeThread, makeTurn, mockRpc, mockStream, modelWith, resetUi } from "../../testHarness.ts";
 import { useTerminals } from "../../state/terminals.ts";
 import { useUi } from "../../state/ui.ts";
 import { COMPOSE_EVENT } from "../../lib/cite.ts";
@@ -112,6 +112,16 @@ describe("ThreadHeader", () => {
     mockRpc({ "thread.terminalCommand": () => ({}) });
     mount({ status: "running" });
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("has the Run button in Chat focus, where the workbench header is off screen, and not in Split", () => {
+    mockRpc({ "thread.terminalCommand": () => ({}) });
+    mockStream();
+    mount();
+    expect(screen.queryByRole("button", { name: "Run stack" })).toBeNull();
+    act(() => useUi.getState().setFocusMode("thread"));
+    expect(screen.getByRole("button", { name: "Run stack" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Run stack panel" })).toBeDefined();
   });
 
   it("folds Terminal and Fork into the menu when the container is narrow", () => {

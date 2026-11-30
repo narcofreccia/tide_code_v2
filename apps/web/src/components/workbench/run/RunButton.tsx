@@ -10,7 +10,8 @@ import { RunPanel } from "./RunPanel.tsx";
 import styles from "./Run.module.css";
 
 /**
- * "▶ Run" in the workbench header. Nothing launched: one click starts the stack (the plan dialog
+ * "▶ Run" in the workbench header, and in the thread header while the workbench is off screen
+ * (Chat focus, phone). Nothing launched: one click starts the stack (the plan dialog
  * only when something needs a look). Up or starting: "● 2/3", a click opens the Run panel. The
  * caret always opens it. Open state lives in `useRun.panelOpen[threadId]` so the status bar chip
  * and shortcuts can open it too.

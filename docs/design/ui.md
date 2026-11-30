@@ -103,7 +103,8 @@ whose process runs inside its worktree (an agent's own Bash tool starts servers 
 terminals). With none found it says so, offers Refresh, and a URL field (`3000` or any
 `http://localhost:<port>`) opens any server as the preview tab.
 
-**Run button** sits left of Preview in the workbench header: idle `Run`, starting `N/M`, up `● N/M`
+**Run button** sits left of Preview in the workbench header, and left of Terminal in the thread
+header while the workbench is off screen (Chat focus, phone): idle `Run`, starting `N/M`, up `● N/M`
 (services up of planned). One click starts the project's stack on a planned port set; the plan dialog
 appears only when the plan is blocked or a port that other services point at had to move. The caret
 opens the Run panel (`⌘⇧B` starts the stack, or toggles the panel once something is up). The Preview tab
