@@ -125,7 +125,9 @@ describe("links affordance", () => {
 
     fireEvent.click(screen.getByText("Links · 2"));
     expect(useUi.getState().linksProjectId).toBe("p1");
-    expect(screen.getByRole("dialog", { name: /Linked repositories/ })).toBeDefined();
+    const dialog = screen.getByRole("dialog", { name: /Linked repositories/ });
+    expect(dialog).toBeDefined();
+    expect(dialog.getAttribute("data-size")).toBe("md");
   });
 
   it("invites the first link when the project has none", () => {

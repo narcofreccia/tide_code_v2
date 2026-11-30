@@ -142,7 +142,7 @@ export function ProjectLinksDialogHost() {
   const project = useModel((s) => (projectId ? s.model.projects[projectId] : undefined));
   if (!projectId || !project) return null;
   return (
-    <Dialog title={`Linked repositories — ${project.title}`} onCancel={() => setLinksProject(null)}>
+    <Dialog title={`Linked repositories — ${project.title}`} size="md" onCancel={() => setLinksProject(null)}>
       <ProjectLinks projectId={projectId} />
       <div className={styles.actions}>
         <Button variant="quiet" onClick={() => setLinksProject(null)}>
