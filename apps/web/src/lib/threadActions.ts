@@ -178,16 +178,53 @@ export function requestDelete(thread: { id: string }): void {
   useUi.getState().setThreadDialog({ kind: "delete", threadId: thread.id });
 }
 
-/** Deletes every archived thread of a project that has no turns and no children. */
-export function clearEmptyArchived(threads: { id: string }[]): void {
-  const empty = threads.filter((t) => isEmptyThread(t.id) && descendantsOf(t.id).length === 0);
-  if (empty.length === 0) {
-    showToast("No empty archived threads");
+/** What Clear on the Archived group deletes: subtree roots (each deleted with cascade) and how many threads go or stay. */
+export interface ArchivedClearPlan {
+  roots: string[];
+  count: number;
+  /** archived threads kept: a child is still in the rail, or one of them runs */
+  kept: number;
+}
+
+/**
+ * An archived thread goes only when its whole subtree is archived and idle; the plan deletes
+ * the topmost such threads with cascade, so lineage never dangles and children go first.
+ */
+export function planArchivedClear(model: ReadModel, threads: { id: string }[]): ArchivedClearPlan {
+  const clearable = new Set<string>();
+  for (const { id } of threads) {
+    const t = model.threads[id];
+    if (t === undefined || t.archivedAt === undefined || t.status === "running") continue;
+    if (descendantThreads(model, id).every((d) => d.archivedAt !== undefined && d.status !== "running")) clearable.add(id);
+  }
+  // a fork or delegate of another clearable thread goes with its cascade, never on its own
+  const covered = new Set<string>();
+  for (const id of clearable) for (const d of descendantThreads(model, id)) covered.add(d.id);
+  const roots = [...clearable].filter((id) => !covered.has(id));
+  const count = roots.reduce((n, id) => n + 1 + descendantThreads(model, id).length, 0);
+  return { roots, count, kept: Math.max(0, threads.length - clearable.size) };
+}
+
+/** Hard-deletes the archived threads of a plan (worktrees, tide/* branches, checkpoints). */
+export function clearArchived(plan: ArchivedClearPlan): void {
+  if (plan.roots.length === 0) {
+    showToast("Nothing to clear: every archived thread has a child still in the rail");
     return;
   }
-  Promise.allSettled(empty.map((t) => dispatch({ type: "thread.delete", threadId: t.id }))).then((results) => {
-    const ok = results.filter((r) => r.status === "fulfilled").length;
-    showToast(`Deleted ${ok} empty ${ok === 1 ? "thread" : "threads"}`);
+  const model = useModel.getState().model;
+  const selected = useUi.getState().selectedThreadId;
+  if (selected !== null && plan.roots.some((id) => id === selected || descendantThreads(model, id).some((d) => d.id === selected))) {
+    useUi.getState().selectThread(null);
+  }
+  Promise.allSettled(plan.roots.map((id) => dispatch({ type: "thread.delete", threadId: id, cascade: true }))).then((results) => {
+    const failed = results.filter((r) => r.status === "rejected");
+    const first = failed[0];
+    const reason = first?.status === "rejected" ? `: ${errorText(first.reason)}` : "";
+    showToast(
+      failed.length === 0
+        ? `Deleted ${plural(plan.count, "archived thread")}`
+        : `Cleared the archive; ${plural(failed.length, "thread")} could not be deleted${reason}`,
+    );
   });
 }
 

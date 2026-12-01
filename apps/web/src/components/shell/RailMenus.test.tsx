@@ -363,23 +363,22 @@ describe("rail row marks", () => {
     expect(screen.getByText("Deleting the thread failed: another thread descends from it")).toBeDefined();
   });
 
-  it("archived threads offer Delete…, and Clear removes the empty ones", async () => {
+  it("archived threads offer Delete…, and Clear deletes them all after a confirmation", async () => {
     const fake = mount(
       [makeThread("a1", { title: "Old", archivedAt: 5 }), makeThread("a2", { title: "Blank", archivedAt: 5 })],
       [],
     );
-    useUi.setState({});
-    // a1 has messages (mount default); make a2 empty
-    const { useModel } = await import("../../state/model.ts");
-    useModel.getState().model.threadMessages["a2"] = [];
     fireEvent.click(screen.getByRole("button", { name: /Archived 2/ }));
     expect(within(openMenu("Old")).getByRole("menuitem", { name: "Delete…" })).toBeDefined();
     fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(fake.dispatch).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "Delete 2 archived threads?" });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     });
-    expect(fake.dispatch).toHaveBeenCalledTimes(1);
-    expect(fake.dispatch).toHaveBeenCalledWith({ type: "thread.delete", threadId: "a2" });
-    expect(screen.getByText("Deleted 1 empty thread")).toBeDefined();
+    expect(fake.dispatch).toHaveBeenCalledWith({ type: "thread.delete", threadId: "a1", cascade: true });
+    expect(fake.dispatch).toHaveBeenCalledWith({ type: "thread.delete", threadId: "a2", cascade: true });
+    expect(screen.getByText("Deleted 2 archived threads")).toBeDefined();
   });
 });

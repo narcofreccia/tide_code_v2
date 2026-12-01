@@ -2,7 +2,7 @@ import { memo, useMemo, useRef } from "react";
 import type { Thread } from "@tide/contracts";
 import { isMergedSettle } from "@tide/client";
 import { useServerSettings } from "../../state/serverSettings.ts";
-import { clearEmptyArchived } from "../../lib/threadActions.ts";
+import { ClearArchivedButton } from "./ClearArchivedButton.tsx";
 import { useTicker } from "../mission/useTicker.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { StateGlyph } from "../ui/StatusGlyph.tsx";
@@ -138,16 +138,7 @@ export function RailGroups({
                   merged only
                 </button>
               ) : null}
-              {group.key === "archived" ? (
-                <button
-                  type="button"
-                  className={styles.clear}
-                  title="Delete archived threads that have no turns"
-                  onClick={() => clearEmptyArchived(group.threads)}
-                >
-                  Clear
-                </button>
-              ) : null}
+              {group.key === "archived" ? <ClearArchivedButton threads={group.threads} /> : null}
             </div>
             {collapsed ? null : <GroupBody view={view} live={live} showProject={showProject} now={now} />}
           </section>
