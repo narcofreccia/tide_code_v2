@@ -48,8 +48,8 @@ TIDE_HOME=/tmp/tide-trial pnpm dev
 ### B. Desktop app from source
 
 ```sh
-pnpm desktop:sidecar      # compiles the server into a single binary (bun), once per change
-pnpm desktop:dev          # Tauri window; boots the sidecar, hands it the token itself
+pnpm desktop:dev          # compiles the server into a single binary (bun), then opens the Tauri window
+pnpm desktop:sidecar      # the compile step alone
 ```
 
 No token to paste. Logs are in `~/.tide/logs/server.log`. If the server dies the window

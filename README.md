@@ -39,7 +39,7 @@ nvm use            # node 22
 pnpm install
 pnpm dev           # server on :3777 (prints dev token) + web on :5173
 pnpm test && pnpm typecheck
-pnpm desktop:sidecar && pnpm desktop:dev   # Tauri shell with the compiled server
+pnpm desktop:dev   # Tauri shell; compiles the server sidecar first (bun)
 ```
 
 Provider CLIs are yours: install and log in with `claude`, `codex login`, `opencode auth login`,
