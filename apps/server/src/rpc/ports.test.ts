@@ -5,7 +5,7 @@ import { emptyReadModel, type RpcFrame, type RunSession, type Thread } from "@ti
 import { expect, it, vi } from "vitest";
 import { PortLister } from "../workspace/ports.ts";
 import { registerPortHandlers } from "./ports.ts";
-import { RpcRouter } from "./router.ts";
+import { RpcException, RpcRouter } from "./router.ts";
 
 const thread = (id: string, worktreePath: string): Thread => ({
   id, worktreePath, branch: id, projectId: "p", title: id, provider: "claude",
@@ -60,7 +60,7 @@ function setup(root = "/repo", linked = "/linked", nested = join(root, "trees", 
     },
   });
   const router = new RpcRouter();
-  const stop = vi.fn(async () => {});
+  const stop = vi.fn(async (_projectId: string, _key?: string) => {});
   const killPid = vi.fn();
   registerPortHandlers(router, {
     engine: { getModel: () => model }, ports,
@@ -71,7 +71,7 @@ function setup(root = "/repo", linked = "/linked", nested = join(root, "trees", 
   });
   const frames: RpcFrame[] = [];
   const connection = router.connection("test", (frame) => frames.push(frame));
-  return { connection, frames, host, killPid, listeners, stop };
+  return { connection, frames, host, killPid, listeners, session, stop };
 }
 
 it("attributes live sockets to services, nested worktrees, terminal descendants, and project roots", async () => {
@@ -152,6 +152,22 @@ it("stops the stack and every other listener of the project except the protected
   expect(frames).toMatchObject([{ id: "harness", error: { code: "forbidden" } }, { id: "all", result: { stopped: 3 } }]);
   expect(stop).toHaveBeenCalledExactlyOnceWith("p");
   expect(killPid.mock.calls.map(([pid]) => pid)).toEqual([703, 705, 709]);
+});
+
+it("a shared daemon of the stack is never signalled: kill surfaces the supervisor's conflict, stop-all leaves it", async () => {
+  const { connection, frames, host, killPid, session, stop } = setup();
+  host.set(777, { port: 6379, cwd: "/" });
+  session.services["root.redis"] = { state: "external", pid: 777, ports: { redis: 6379 }, since: 1, shared: true };
+  stop.mockImplementation(async (_projectId: string, key?: string) => {
+    if (key === "root.redis") throw new RpcException("conflict", "Redis runs outside Tide on this machine; stop it there");
+  });
+  await connection.handleRequest("kill", "ports.kill", { projectId: "p", pid: 777 });
+  await connection.handleRequest("all", "ports.stopAll", { projectId: "p" });
+  expect(frames[0]).toMatchObject({ id: "kill", error: { code: "conflict" } });
+  expect(stop.mock.calls).toEqual([["p", "root.redis"], ["p"]]);
+  expect(killPid.mock.calls.map(([pid]) => pid)).not.toContain(777);
+  // the stack's own web service plus the other listeners killed; the shared Redis is not counted
+  expect(frames[1]).toMatchObject({ id: "all", result: { stopped: 1 + killPid.mock.calls.length } });
 });
 
 it.each(["ports.project", "ports.subscribe", "ports.kill", "ports.stopAll"])("rejects missing projects in %s", async (method) => {

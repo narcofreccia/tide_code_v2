@@ -139,6 +139,26 @@ describe("run.profiles.*", () => {
     const linked = await loadProjectRepos(s.deps, s.projectId);
     const later = join(s.parent, "not-yet");
     const [, moved] = await loadProjectRepos(s.deps, s.projectId, { [linked[1]?.repoId ?? ""]: later });
-    expect(moved).toMatchObject({ path: later, repoKey: linked[1]?.repoKey, profile: linked[1]?.profile });
+    expect(moved).toMatchObject({ path: later, repoKey: linked[1]?.repoKey, profile: { source: linked[1]?.profile?.source, manifestHash: linked[1]?.profile?.manifestHash } });
+    // the fixture backend's venv is gitignored, so the not-yet-made checkout activates the main one
+    const venv = join(s.backend, "venv");
+    expect(moved?.profile?.services[0]?.command).toBe(linked[1]?.profile?.services[0]?.command.replace("source venv/bin/activate", `source "${venv}/bin/activate"`));
+    expect(moved?.profile?.warnings).toEqual([...(linked[1]?.profile?.warnings ?? []), `no venv in this checkout; using the main checkout's (${venv})`]);
+  });
+
+  it("a worktree without the gitignored venv activates the main checkout's, by absolute path", async () => {
+    const s = await setup();
+    const py: RunProfile = { version: 1, repoKey: "tide_frontend", source: "user", manifestHash: "", generatedAt: 0, warnings: [], services: [{ id: "api", name: "api", command: "source venv/bin/activate && uvicorn app.main:app --port 8000", listens: [], connects: [], env: {}, readiness: { kind: "none" } }] };
+    await write(s.frontend, { [RUN_JSON]: JSON.stringify(py), "venv/bin/activate": "" });
+    const wt = join(s.parent, "wt py");
+    await write(wt, tideFrontend);
+    const [root] = await loadProjectRepos(s.deps, s.projectId, { root: wt });
+    const venv = join(s.frontend, "venv");
+    expect(root?.profile?.services[0]?.command).toBe(`source "${venv}/bin/activate" && uvicorn app.main:app --port 8000`);
+    expect(root?.profile?.warnings).toContain(`no venv in this checkout; using the main checkout's (${venv})`);
+    const [main] = await loadProjectRepos(s.deps, s.projectId);
+    expect(main?.profile?.services[0]?.command).toBe(py.services[0]?.command);
+    expect(main?.profile?.warnings).toEqual([]);
+    expect((JSON.parse(await readFile(join(s.frontend, RUN_JSON), "utf8")) as RunProfile).services[0]?.command).toBe(py.services[0]?.command);
   });
 });

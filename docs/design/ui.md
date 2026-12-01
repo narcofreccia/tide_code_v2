@@ -125,6 +125,9 @@ absent and one note at the top of the panel says why.
 **Service checkbox**: each row's checkbox decides whether Run and Start stack start that service (saved
 per project). A row left out and not running is muted; the Start stack tooltip gives the count.
 
+A daemon the machine already runs (Redis, Postgres) shows as up with the tooltip `already running on
+this machine: the stack uses it and leaves it running`, and has no Start, Restart or Stop.
+
 **Other servers**: below the repo groups the Run panel lists what listens in the project's repos and
 worktrees without Run having started it, one row each: command, a pill for who started it (`agent`,
 `terminal`, `outside Tide`), the thread or `main checkout`, the port, and a hover Stop. A row that is

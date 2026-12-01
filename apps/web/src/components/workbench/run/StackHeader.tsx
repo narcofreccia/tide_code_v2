@@ -105,7 +105,7 @@ export function StackHeader({
             Start stack
           </Button>
         ) : null}
-        {summary.up > 0 || summary.worst === "starting" || otherCount > 0 ? (
+        {summary.launched || otherCount > 0 ? (
           <Button
             variant="quiet"
             disabled={limit !== undefined}

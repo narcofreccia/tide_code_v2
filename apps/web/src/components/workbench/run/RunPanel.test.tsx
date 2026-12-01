@@ -77,6 +77,11 @@ describe("RunPanel", () => {
     expect(screen.getByText("1/3 up")).toBeDefined();
     push({ kind: "service", key: "backend.redis", status: status("external") });
     expect(within(row("backend.redis")).getByTitle("running outside Tide")).toBeDefined();
+    expect(within(row("backend.redis")).getByRole("button", { name: "Stop redis" })).toBeDefined();
+    push({ kind: "service", key: "backend.redis", status: status("external", { shared: true }) });
+    const shared = row("backend.redis");
+    expect(within(shared).getByTitle("already running on this machine: the stack uses it and leaves it running")).toBeDefined();
+    expect(within(shared).queryByRole("button", { name: /^(Stop|Restart|Start) / })).toBeNull();
     push({ kind: "ended" });
     expect(screen.getByText("0/3 up")).toBeDefined();
   });
@@ -351,7 +356,7 @@ describe("RunPanel", () => {
       push({
         kind: "snapshot",
         session: session(
-          { "backend.api": status("failed", { reason: "dependencies missing in this worktree — run the install step (e.g. npm install) there first" }) },
+          { "backend.api": status("failed", { reason: "dependencies missing in this worktree — run the install step there first" }) },
           { worktree: { threadId: "t1", path: "/wt/feat", branch: "tide/feat" }, plan: plan([planRow("backend.api", { cwd: "/wt/feat/api" })], { rootPath: "/wt/feat" }) },
         ),
       });

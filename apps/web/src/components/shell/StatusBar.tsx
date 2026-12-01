@@ -91,7 +91,7 @@ function ThreadPorts({ thread }: { thread: Thread }) {
 /** `● 2/3`: the project's run stack while something is up or starting; a click opens the Run panel. */
 function StackChip({ thread }: { thread: Thread }) {
   const summary = runSummary(useRunSession(thread.projectId));
-  if (summary.up === 0 && summary.worst !== "starting") return null;
+  if (!summary.launched) return null;
   return (
     <button
       type="button"

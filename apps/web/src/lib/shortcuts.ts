@@ -106,7 +106,7 @@ function cycleEffort(): boolean {
 /** Whether the project has anything up or starting. */
 export function stackLaunched(projectId: string): boolean {
   const summary = runSummary(useRun.getState().sessions[projectId]);
-  return summary.up > 0 || summary.worst === "starting";
+  return summary.launched;
 }
 
 /** Starts the thread's project stack; the Run panel opens when there is nothing to start yet (as the Run button does). */

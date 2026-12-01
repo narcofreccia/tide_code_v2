@@ -29,7 +29,7 @@ function RunButtonFor({ projectId, threadId }: { projectId: string; threadId: st
   const open = useRun((s) => s.panelOpen[threadId] === true);
   const limit = useProjectDeviceLimit(projectId);
   const starting = summary.worst === "starting";
-  const launched = summary.up > 0 || starting;
+  const launched = summary.launched;
   const count = `${summary.up}/${summary.total}`;
 
   const onMain = (): void => {

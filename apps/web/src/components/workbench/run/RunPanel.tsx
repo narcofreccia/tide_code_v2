@@ -175,7 +175,7 @@ export function RunPanel({
   };
 
   // rows show the ports a start would use: planned on open, again after the selection settles
-  const launched = summary.up > 0 || summary.worst === "starting";
+  const launched = summary.launched;
   const canPlan = loaded && !unsupported && services.length > 0 && selected.length > 0 && !launched;
   const checkouts = project?.runStack?.checkouts;
   const planKey = `${selected.join(",")}|${JSON.stringify(pins)}|${JSON.stringify(checkouts ?? {})}`;

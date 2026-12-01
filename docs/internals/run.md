@@ -127,6 +127,14 @@ from a checkout other than its main path that exits within 5 s, with neither `no
 "dependencies missing in this worktree"; the Run panel offers the install command to copy. The panel and the plan dialog show
 which checkout the root runs from as a branch pill.
 
+**Python venv.** A command that starts with `source <rel>/bin/activate` (or `. <rel>/…`) is re-pointed
+when the repo runs from another checkout that has no `<rel>` while the main checkout does: the
+activate path becomes the main checkout's, absolute and quoted (`run/venv.ts`, applied in
+`loadRepoAt`), and the plan warns `no venv in this checkout; using the main checkout's (<path>)`.
+Nothing is written; the stored profile keeps the relative path. The code that runs is the
+checkout's (cwd comes first on `sys.path`); the installed packages are the main checkout's, so a
+branch that changes `requirements.txt` needs its own venv in the worktree, which then wins.
+
 A fresh worktree also lacks gitignored build artifacts the dev build may need (sidecar binaries,
 `.env`). Tide follows Claude Code's `.worktreeinclude` convention: a file at the repo root, in
 gitignore syntax, naming them. Every untracked file in the main checkout that matches a pattern
@@ -203,6 +211,14 @@ a fast fail; a readiness `timeout` is replaced by the exit reason when the proce
 - Port readiness polls `lsof` about once a second per starting service, only during the start window.
 - The session is ephemeral: processes and `RunSession` are lost with the server. Listeners that were
   started elsewhere show as `external`.
+- **Shared daemons.** A service whose command is a machine-wide daemon (`run/sharedDaemons.ts`:
+  `redis-server`, `valkey-server`, `postgres`, `mysqld`, `mariadbd`, `mongod`, `memcached`,
+  `nats-server`) uses the instance that already listens on its preferred port, wherever that
+  process runs (Homebrew's Redis): status `external` with `shared: true`. The plan keeps the port and
+  starts no second copy, and dependents count it as up. The stack never signals it: stop-all skips
+  it, a keyed stop or restart answers `conflict`, `ports.stopAll` neither stops nor counts it. A
+  shared daemon alone does not make the stack "launched" (`runSummary().launched`), so Run still
+  starts the rest in one click. When no instance listens, the stack starts its own as before.
 
 ## RPC
 

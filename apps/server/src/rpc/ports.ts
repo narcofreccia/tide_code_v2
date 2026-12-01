@@ -193,7 +193,7 @@ export function registerPortHandlers(router: RpcRouter, deps: PortDeps): void {
 
   router.register("ports.stopAll", async ({ projectId }) => {
     const ports = await projectPorts(deps, projectId, true);
-    const services = Object.values(deps.supervisor.get(projectId)?.services ?? {}).filter((s) => LIVE.has(s.state)).length;
+    const services = Object.values(deps.supervisor.get(projectId)?.services ?? {}).filter((s) => LIVE.has(s.state) && s.shared !== true).length;
     await deps.supervisor.stop(projectId);
     const pids = new Set(ports.filter((port) => port.source !== "run-stack" && port.protected !== true).map((port) => port.pid));
     let stopped = services;

@@ -50,7 +50,7 @@ describe("stackServices", () => {
 
 describe("runSummary", () => {
   it("is empty without a session", () => {
-    expect(runSummary(undefined)).toEqual({ up: 0, total: 0, worst: undefined });
+    expect(runSummary(undefined)).toEqual({ up: 0, total: 0, worst: undefined, launched: false });
   });
 
   it("counts up services and reports the worst state", () => {
@@ -59,9 +59,16 @@ describe("runSummary", () => {
       startedAt: 1,
       services: { "a.x": status("running"), "a.y": status("starting"), "b.z": status("external") },
     };
-    expect(runSummary(session)).toEqual({ up: 2, total: 3, worst: "starting" });
+    expect(runSummary(session)).toEqual({ up: 2, total: 3, worst: "starting", launched: true });
     session.services["b.w"] = status("failed");
     expect(runSummary(session).worst).toBe("failed");
+  });
+
+  it("a shared daemon is up but does not make the stack launched", () => {
+    const session: RunSession = { projectId: "p1", startedAt: 1, services: { "a.redis": { ...status("external"), shared: true } } };
+    expect(runSummary(session)).toEqual({ up: 1, total: 1, worst: "external", launched: false });
+    session.services["a.web"] = status("starting");
+    expect(runSummary(session).launched).toBe(true);
   });
 
   it("counts planned rows that have not reported yet, never blocked ones", () => {
@@ -75,7 +82,7 @@ describe("runSummary", () => {
       services: { "a.x": status("running") },
       plan: { status: "ok", rows: [row("a.x"), row("a.y"), row("a.z", "port taken")], conflicts: [], warnings: [], host: "h", plannedAt: 1 },
     };
-    expect(runSummary(session)).toEqual({ up: 1, total: 2, worst: "running" });
+    expect(runSummary(session)).toEqual({ up: 1, total: 2, worst: "running", launched: true });
   });
 });
 

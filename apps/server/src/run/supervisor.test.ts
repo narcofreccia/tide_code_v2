@@ -395,7 +395,7 @@ describe("RunSupervisor", () => {
       t.fake.handles[1]?.exit(1);
       t.fake.handles[2]?.exit(1);
       await t.settle();
-      expect(stateOf(t.sup, "backend.web")).toMatchObject({ state: "failed", reason: "dependencies missing in this worktree — run the install step (e.g. npm install) there first" });
+      expect(stateOf(t.sup, "backend.web")).toMatchObject({ state: "failed", reason: "dependencies missing in this worktree — run the install step there first" });
       expect(stateOf(t.sup, "backend.api")?.reason).toContain("dependencies missing");
       expect(probed).toEqual(expect.arrayContaining(["/wt/feat/web/node_modules", "/wt/feat/node_modules", "/wt/feat/venv", "/wt/feat/.venv"]));
       // linked repos never get the hint
@@ -502,6 +502,76 @@ describe("RunSupervisor", () => {
       t.fake.handles[0]?.exit(1);
       await t.settle();
       expect(stateOf(t.sup, "frontend.web")?.reason).toBe(DEPS_MISSING);
+    });
+  });
+
+  describe("a machine-wide daemon already listening", () => {
+    const redis = svc("redis", { command: "redis-server", kind: "worker", listens: [{ name: "redis", port: 6379, how: "flag", flag: "--port" }], readiness: { kind: "port", listen: "redis" } });
+    const brew: HostListener = { port: 6379, pid: 777, command: "redis-server", cwd: "/" };
+
+    it("is adopted as shared external: the plan keeps 6379 and starts no second one", async () => {
+      const t = setup([repo("backend", [redis, svc("api")])]);
+      t.state.listeners = [brew];
+      const plan = await t.sup.plan("p1");
+      expect(stateOf(t.sup, "backend.redis")).toMatchObject({ state: "external", pid: 777, ports: { redis: 6379 }, shared: true });
+      expect(plan.rows.find((r) => r.key === "backend.redis")?.ports).toEqual({ redis: 6379 });
+      await t.sup.start("p1");
+      await t.settle();
+      expect(t.fake.handles).toHaveLength(1); // only the api
+      expect(stateOf(t.sup, "backend.redis")?.shared).toBe(true);
+    });
+
+    it("matches a truncated listener name; drops the row when the daemon goes away", async () => {
+      const t = setup([repo("backend", [redis])]);
+      t.state.listeners = [{ ...brew, command: "redis-ser" }];
+      await t.sup.markExternal("p1");
+      expect(stateOf(t.sup, "backend.redis")).toMatchObject({ state: "external", shared: true });
+      t.state.listeners = [];
+      await t.sup.markExternal("p1");
+      expect(stateOf(t.sup, "backend.redis")).toBeUndefined();
+    });
+
+    it("does not adopt an outside listener for a non-daemon command", async () => {
+      const api = svc("api", { command: "node server.js", listens: [{ name: "http", port: 3000, how: "env", envVar: "PORT" }] });
+      const t = setup([repo("backend", [api])]);
+      t.state.listeners = [{ port: 3000, pid: 55, command: "node", cwd: "/elsewhere" }];
+      await t.sup.markExternal("p1");
+      expect(stateOf(t.sup, "backend.api")).toBeUndefined();
+    });
+
+    it("is never stopped: stop-all skips it, a keyed stop and a restart are conflicts", async () => {
+      const t = setup([repo("backend", [redis, svc("api")])]);
+      t.state.listeners = [brew];
+      t.alivePids.add(777);
+      await t.sup.start("p1");
+      await t.settle();
+      await expect(t.sup.stop("p1", "backend.redis")).rejects.toMatchObject({ code: "conflict", message: "redis runs outside Tide on this machine; stop it there" });
+      await expect(t.sup.restart("p1", "backend.redis")).rejects.toMatchObject({ code: "conflict" });
+      expect(stateOf(t.sup, "backend.redis")).toMatchObject({ state: "external", shared: true });
+      t.fake.handles[0]?.diesOn.add("SIGINT");
+      await t.sup.stop("p1");
+      await t.settle();
+      expect(t.killed).toEqual([]);
+      expect(t.sup.get("p1")).toBeUndefined();
+    });
+
+    it("counts as up for a dependent service", async () => {
+      const t = setup([repo("backend", [svc("celery", { dependsOn: ["redis"] }), redis])]);
+      t.state.listeners = [brew];
+      await t.sup.start("p1");
+      await t.settle();
+      expect(t.fake.handles).toHaveLength(1);
+      expect(stateOf(t.sup, "backend.celery")?.state).toBe("starting");
+      expect(stateOf(t.sup, "backend.celery")?.reason).toBeUndefined();
+    });
+
+    it("gives no dependencies hint when the daemon itself dies at once in a worktree", async () => {
+      const t = setup([repo("backend", [redis])], { threads: { t1: { projectId: "p1", worktreePath: "/wt/feat" } }, exists: async () => false });
+      await t.sup.start("p1", { threadId: "t1" });
+      await t.settle();
+      t.fake.handles[0]?.exit(1);
+      await t.settle();
+      expect(stateOf(t.sup, "backend.redis")).toMatchObject({ state: "failed", reason: "exited with code 1" });
     });
   });
 });

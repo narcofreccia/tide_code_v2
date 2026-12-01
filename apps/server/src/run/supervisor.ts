@@ -11,6 +11,7 @@ import { ANSI, exitReason, isFailedExit } from "./exitReason.ts";
 import { lanHost } from "./lanHost.ts";
 import { planStack } from "./plan.ts";
 import { projectRepos } from "./profiles.ts";
+import { daemonOf, sameDaemon } from "./sharedDaemons.ts";
 
 export interface RunTimings {
   /** port readiness poll */
@@ -64,7 +65,7 @@ const LIVE = new Set<RunServiceStatus["state"]>(["starting", "ready", "running",
 const TAIL_BYTES = 8192;
 const JS_KINDS = new Set<RunServiceKind>(["vite", "tauri", "expo", "node"]);
 const PY_KINDS = new Set<RunServiceKind>(["uvicorn", "worker"]);
-export const DEPS_MISSING = "dependencies missing in this worktree — run the install step (e.g. npm install) there first";
+export const DEPS_MISSING = "dependencies missing in this worktree — run the install step there first";
 const LAUNCHED = new Set<RunServiceStatus["state"]>(["starting", "ready", "running"]);
 
 type Worktree = RunWorktree;
@@ -257,7 +258,10 @@ export class RunSupervisor {
     if (run === undefined) return;
     const keys = key !== undefined ? [key] : Object.keys(run.session.services);
     if (key !== undefined && run.session.services[key] === undefined) throw new RpcException("not-found", `${key} is not running`);
-    await this.#track(Promise.all(keys.map((k) => this.#stopOne(projectId, run, k))));
+    if (key !== undefined) this.#refuseShared(run, key);
+    // a shared daemon is not the stack's to stop: stop-all leaves it running
+    const own = keys.filter((k) => run.session.services[k]?.shared !== true);
+    await this.#track(Promise.all(own.map((k) => this.#stopOne(projectId, run, k))));
     if (key === undefined && this.#runs.get(projectId) === run) this.#drop(projectId);
   }
 
@@ -265,6 +269,7 @@ export class RunSupervisor {
     const run = this.#runs.get(projectId);
     const previous = run?.session.plan;
     if (run === undefined || previous === undefined) throw new RpcException("not-found", `no run session for ${projectId}`);
+    this.#refuseShared(run, key);
     if (run.session.services[key] !== undefined) await this.#stopOne(projectId, run, key);
     // the restart stays on the checkouts the session runs from
     const at: ResolvedCheckouts = { checkouts: structuredClone(run.session.checkouts ?? {}), ...(run.session.worktree !== undefined ? { worktree: run.session.worktree } : {}), warnings: [] };
@@ -275,6 +280,12 @@ export class RunSupervisor {
     run.session.plan = { ...previous, rows: previous.rows.map((r) => (r.key === key ? row : r)) };
     this.#launch(projectId, run, row, this.#kindOf(repos, key));
     return structuredClone(run.session);
+  }
+
+  #refuseShared(run: ProjectRun, key: string): void {
+    if (run.session.services[key]?.shared !== true) return;
+    const name = run.session.plan?.rows.find((r) => r.key === key)?.name ?? key;
+    throw new RpcException("conflict", `${name} runs outside Tide on this machine; stop it there`);
   }
 
   /** Detached snapshot for readers, including project port attribution. */
@@ -541,7 +552,8 @@ export class RunSupervisor {
   /** A service that died at once in a checkout other than its repo's main path, without `node_modules` / a venv: say so. */
   async #hintDeps(projectId: string, run: ProjectRun, svc: Svc, epoch: number, reason: string): Promise<void> {
     const worktree = run.session.checkouts?.[svc.row.repoId];
-    if (worktree === undefined || svc.kind === undefined) return;
+    // a daemon (redis-server) that dies at once is not missing the repo's dependencies
+    if (worktree === undefined || svc.kind === undefined || daemonOf(svc.row.command) !== undefined) return;
     const names = JS_KINDS.has(svc.kind) ? ["node_modules"] : PY_KINDS.has(svc.kind) ? ["venv", ".venv"] : [];
     if (names.length === 0) return;
     const exists = this.#deps.exists ?? defaultExists;
@@ -565,7 +577,7 @@ export class RunSupervisor {
       if (status !== undefined && status.state !== "exited" && status.state !== "failed") this.#patch(projectId, run, key, { state: "exited", reason: "stopped" });
       return;
     }
-    if (status?.state === "external" && status.pid !== undefined) {
+    if (status?.state === "external" && status.shared !== true && status.pid !== undefined) {
       await this.#stopExternal(status.pid);
       this.#patch(projectId, run, key, { state: "exited", reason: "stopped" });
     }
@@ -582,24 +594,38 @@ export class RunSupervisor {
     }
   }
 
-  async #markExternal(projectId: string, repos: RunRepo[], listening: { port: number; pid: number; cwd?: string }[]): Promise<void> {
+  /**
+   * `external`: a listener on a service's preferred port from inside its repo (a previous server
+   * life), or, for a daemon command (sharedDaemons.ts), the machine's own instance wherever it runs
+   * (`shared`: the stack uses it and never stops it).
+   */
+  async #markExternal(projectId: string, repos: RunRepo[], listening: { port: number; pid: number; command: string; cwd?: string }[]): Promise<void> {
     const realpath = this.#deps.realpath ?? fsRealpath;
-    const found = new Map<string, { pid: number; ports: Record<string, number> }>();
+    let run = this.#runs.get(projectId);
+    const ownPids = new Set(Object.values(run?.session.services ?? {}).flatMap((s) => (LAUNCHED.has(s.state) && s.pid !== undefined ? [s.pid] : [])));
+    const found = new Map<string, { pid: number; ports: Record<string, number>; shared: boolean }>();
+    const add = (key: string, pid: number, listen: { name: string; port: number }, shared: boolean): void => {
+      const entry = found.get(key) ?? { pid, ports: {}, shared };
+      entry.ports[listen.name] = listen.port;
+      found.set(key, entry);
+    };
     for (const repo of repos) {
       if (repo.profile === undefined || repo.error !== undefined) continue;
       const root = await realpath(repo.path).catch(() => repo.path);
       for (const service of repo.profile.services) {
+        const key = `${repo.repoKey}.${service.id}`;
         for (const listen of service.listens) {
           const hit = listening.find((l) => l.port === listen.port && l.cwd !== undefined && within(l.cwd, root));
-          if (hit === undefined) continue;
-          const key = `${repo.repoKey}.${service.id}`;
-          const entry = found.get(key) ?? { pid: hit.pid, ports: {} };
-          entry.ports[listen.name] = listen.port;
-          found.set(key, entry);
+          if (hit !== undefined) add(key, hit.pid, listen, false);
+        }
+        const daemon = daemonOf(service.command);
+        if (found.has(key) || daemon === undefined) continue;
+        for (const listen of service.listens) {
+          const hit = listening.find((l) => l.port === listen.port && !ownPids.has(l.pid) && sameDaemon(daemon, l.command));
+          if (hit !== undefined) add(key, hit.pid, listen, true);
         }
       }
     }
-    let run = this.#runs.get(projectId);
     if (run !== undefined) {
       let removed = false;
       for (const [key, status] of Object.entries(run.session.services)) {
@@ -613,10 +639,11 @@ export class RunSupervisor {
     for (const [key, hit] of found) {
       const state = run?.session.services[key]?.state;
       if (state === "starting" || state === "ready" || state === "running") continue;
-      if (state === "external" && run?.session.services[key]?.pid === hit.pid) continue;
+      const prev = run?.session.services[key];
+      if (state === "external" && prev?.pid === hit.pid && (prev.shared === true) === hit.shared) continue;
       run ??= this.#ensure(projectId);
       run.svcs.delete(key);
-      this.#set(projectId, run, key, { state: "external", pid: hit.pid, ports: hit.ports, since: this.#now() });
+      this.#set(projectId, run, key, { state: "external", pid: hit.pid, ports: hit.ports, since: this.#now(), ...(hit.shared ? { shared: true } : {}) });
     }
   }
 }

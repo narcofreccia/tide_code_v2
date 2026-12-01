@@ -157,7 +157,7 @@ export async function setCheckout(
   await setRunStack(projectId, runStack);
   const live = useRun.getState().sessions[projectId];
   const summary = runSummary(live);
-  if (live === undefined || (summary.up === 0 && summary.worst !== "starting")) return;
+  if (live === undefined || !summary.launched) return;
   // a switch touches this repo only: nothing that is stopped starts, and the other repos stay where they run
   const launched = Object.keys(live.services).filter((key) => LAUNCHED.has(live.services[key]?.state ?? ""));
   const session = await startStack(projectId, {

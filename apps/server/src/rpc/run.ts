@@ -6,6 +6,7 @@ import type { Engine } from "../orchestration/engine.ts";
 import { inferWithModel, invalidate, loadRepoProfile, projectRepos, QUICKSTART, resolveConnects, RUN_JSON, saveRunJson, type InferDeps } from "../run/profiles.ts";
 import { writeQuickstart } from "../run/quickstart.ts";
 import { defaultRepoKey, nodeRepoFs, scanRepo } from "../run/scan.ts";
+import { rehomeVenvs } from "../run/venv.ts";
 import { RpcException, type RpcRouter } from "./router.ts";
 
 export type RunProfileDeps = InferDeps & { engine: Pick<Engine, "getModel"> };
@@ -50,6 +51,14 @@ const isFile = (path: string): Promise<boolean> => stat(path).then(
  * or when the directory does not exist yet (a run checkout made on start), the main checkout's profile applies.
  */
 export async function loadRepoAt(main: RunRepo, path: string): Promise<RunRepo> {
+  const repo = await loadCheckout(main, path);
+  if (path === main.path || !repo.profile) return repo;
+  const { services, warnings } = await rehomeVenvs(repo.profile.services, { checkout: path, main: main.path, exists: isFile });
+  if (warnings.length === 0) return repo;
+  return { ...repo, profile: { ...repo.profile, services, warnings: [...repo.profile.warnings, ...warnings] } };
+}
+
+async function loadCheckout(main: RunRepo, path: string): Promise<RunRepo> {
   const own = (await isFile(join(path, QUICKSTART))) || (await isFile(join(path, RUN_JSON)));
   if (!own) return { ...main, path };
   try {

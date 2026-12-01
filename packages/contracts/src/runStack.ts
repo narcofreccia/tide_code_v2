@@ -214,6 +214,8 @@ export const RunServiceStatus = Type.Object({
   since: Type.Number(),
   exit: Type.Optional(Type.Object({ code: Type.Optional(Type.Number()), signal: Type.Optional(Type.String()) })),
   reason: Type.Optional(Type.String()),
+  /** `external` only: a machine-wide daemon (Redis, Postgres) that already listened on the service's port. The stack uses it and never stops it. */
+  shared: Type.Optional(Type.Boolean()),
 });
 export type RunServiceStatus = Static<typeof RunServiceStatus>;
 

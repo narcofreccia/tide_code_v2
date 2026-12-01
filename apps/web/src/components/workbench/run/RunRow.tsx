@@ -22,6 +22,9 @@ const STATE_TITLE: Record<RunServiceStatus["state"], string> = {
   external: "running outside Tide",
 };
 
+/** `external` + `shared`: a machine-wide daemon the stack uses and never stops (RunServiceStatus.shared) */
+export const SHARED_TITLE = "already running on this machine: the stack uses it and leaves it running";
+
 interface PortView {
   listen: string;
   port: number;
@@ -98,6 +101,8 @@ export function RunRow({
 }) {
   const { service, key } = item;
   const state = status?.state;
+  const shared = state === "external" && status?.shared === true;
+  const stateTitle = state === undefined ? "Stopped" : shared ? SHARED_TITLE : STATE_TITLE[state];
   const live = state !== undefined && (isUp(state) || state === "starting");
   const ports = servicePorts(item, status, planRow);
   const port = openablePort(item, status, planRow);
@@ -125,8 +130,8 @@ export function RunRow({
           className={styles.dot}
           data-state={state ?? "idle"}
           role="img"
-          aria-label={state === undefined ? "Stopped" : STATE_TITLE[state]}
-          title={state === undefined ? "Stopped" : STATE_TITLE[state]}
+          aria-label={stateTitle}
+          title={stateTitle}
         />
         <span className={styles.name}>{service.name}</span>
         {service.kind === undefined ? null : <Pill size="sm">{service.kind}</Pill>}
@@ -161,7 +166,7 @@ export function RunRow({
               <Icon name="refresh" size={14} />
             </Button>
           ) : null}
-          {live ? (
+          {live && !shared ? (
             <Button variant="quiet" aria-label={`Stop ${service.name}`} title={limit ?? "Stop"} {...off} onClick={() => void stopStack(projectId, key)}>
               <Icon name="stop" size={14} />
             </Button>

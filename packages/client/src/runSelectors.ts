@@ -57,20 +57,24 @@ export interface RunSummary {
   total: number;
   /** the most severe service state; undefined when nothing runs */
   worst: RunServiceState | undefined;
+  /** something of the stack is starting or up that Stop would stop; a `shared` daemon alone does not count */
+  launched: boolean;
 }
 
 /** "3/5 up": services of the session (plus planned, unblocked rows not reported yet) and the worst state. */
 export function runSummary(session: RunSession | undefined): RunSummary {
-  if (!session) return { up: 0, total: 0, worst: undefined };
+  if (!session) return { up: 0, total: 0, worst: undefined, launched: false };
   let up = 0;
   let worst: RunServiceState | undefined;
+  let launched = false;
   const keys = new Set(Object.keys(session.services));
   for (const status of Object.values(session.services)) {
     if (isUp(status.state)) up += 1;
+    if (status.shared !== true && (isUp(status.state) || status.state === "starting")) launched = true;
     if (worst === undefined || SEVERITY[status.state] > SEVERITY[worst]) worst = status.state;
   }
   for (const row of session.plan?.rows ?? []) if (row.blocked === undefined) keys.add(row.key);
-  return { up, total: keys.size, worst };
+  return { up, total: keys.size, worst, launched };
 }
 
 /** listen names a browser can open, best first; `hmr`/`ws`/`sync` are not pages */
