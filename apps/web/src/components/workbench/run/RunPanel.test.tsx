@@ -180,11 +180,28 @@ describe("RunPanel", () => {
     await waitFor(() => expect(rpc).toHaveBeenCalledWith("run.start", { projectId: "p1", threadId: "t1", selected: ["backend.redis"] }));
     push({ kind: "snapshot", session: session({ "backend.api": status("running") }) });
     fireEvent.click(screen.getByRole("button", { name: "Stop api" }));
+    // Restart is disabled while the stop is in flight
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Restart api" }).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "Restart api" }));
     fireEvent.click(screen.getByRole("button", { name: /Stop all/ }));
     await waitFor(() => expect(rpc).toHaveBeenCalledWith("run.restart", { projectId: "p1", key: "backend.api" }));
     expect(rpc).toHaveBeenCalledWith("run.stop", { projectId: "p1", key: "backend.api" });
     expect(rpc).toHaveBeenCalledWith("run.stop", { projectId: "p1" });
+  });
+
+  it("answers a stop at once: Stopping… until run.stop returns", async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    const { push } = setup({ "run.stop": () => new Promise((resolve) => (finish = resolve)) });
+    await screen.findByRole("region", { name: "backend" });
+    push({ kind: "snapshot", session: session({ "backend.api": status("running") }) });
+    fireEvent.click(await screen.findByRole("button", { name: "Stop all" }));
+    const stopAll = await screen.findByRole<HTMLButtonElement>("button", { name: "Stopping…" });
+    expect(stopAll.disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Stop api" }).disabled).toBe(true);
+    expect(screen.getByRole("img", { name: "Stopping" })).toBeTruthy();
+    finish({ ok: true });
+    push({ kind: "ended" });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stopping…" })).toBeNull());
   });
 
   it("offers Scan / Ask the model / settings when no repo has a profile", async () => {

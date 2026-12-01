@@ -5,7 +5,7 @@ import { errorText } from "../lib/dispatchOrToast.ts";
 import { projectDeviceLimitOf, refusedForLimit } from "./deviceAccess.ts";
 import { call, stream, useModel, type StreamControl } from "./model.ts";
 import { onReconnect } from "./reconnect.ts";
-import { isMethodNotFound, stopStack } from "./run.ts";
+import { isMethodNotFound, STOP_ALL, stopStack, whileStopping } from "./run.ts";
 import { showToast } from "./toast.ts";
 
 // Phase A: a project's live listening ports (`ports.subscribe`), ref-counted per project like
@@ -103,7 +103,7 @@ export function stoppableOthers(ports: ProjectPort[]): number {
 export async function stopAllServers(projectId: string): Promise<void> {
   if (refusedForLimit(projectDeviceLimitOf(projectId))) return;
   try {
-    await call("ports.stopAll", { projectId });
+    await whileStopping(projectId, STOP_ALL, () => call("ports.stopAll", { projectId }));
   } catch (error) {
     if (!isMethodNotFound(error)) {
       showToast(`Stop failed: ${errorText(error)}`);

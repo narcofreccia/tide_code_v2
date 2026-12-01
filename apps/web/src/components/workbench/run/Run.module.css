@@ -113,17 +113,20 @@
 .dot[data-state="failed"] { background: var(--st-error); box-shadow: none; }
 .dot[data-state="exited"] { background: var(--st-idle); box-shadow: none; }
 .dot[data-state="external"] { background: var(--muted); box-shadow: none; }
-.dot[data-state="starting"] {
+.dot[data-state="starting"],
+.dot[data-state="stopping"] {
   background: var(--st-running);
   box-shadow: none;
   animation: pulse 0.9s ease-in-out infinite;
   animation-play-state: var(--visible-animation-state, running);
 }
+.dot[data-state="stopping"] { background: var(--st-idle); }
 @keyframes pulse {
   50% { opacity: 0.35; }
 }
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
-  .dot[data-state="starting"] { animation: none; }
+  .dot[data-state="starting"],
+  .dot[data-state="stopping"] { animation: none; }
 }
 
 /* ---- plan dialog ---- */

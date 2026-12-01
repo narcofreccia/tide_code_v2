@@ -53,6 +53,7 @@ export function StackHeader({
   onRescan,
   limit,
   otherCount = 0,
+  stopping = false,
 }: {
   summary: RunSummary;
   /** shown as the total before anything runs */
@@ -74,6 +75,8 @@ export function StackHeader({
   limit?: string | undefined;
   /** servers of the project Run did not start that Stop all stops too */
   otherCount?: number;
+  /** a Stop all is in flight */
+  stopping?: boolean;
 }) {
   const total = summary.total > 0 ? summary.total : selectedCount;
   const title =
@@ -108,12 +111,12 @@ export function StackHeader({
         {summary.launched || otherCount > 0 ? (
           <Button
             variant="quiet"
-            disabled={limit !== undefined}
+            disabled={limit !== undefined || stopping}
             title={limit ?? (otherCount === 0 ? "Stops every service of the stack" : `Stops the stack and ${otherCount} other server${otherCount === 1 ? "" : "s"} of this project`)}
             onClick={onStopAll}
           >
             <Icon name="stop" size={14} />
-            Stop all
+            {stopping ? "Stopping…" : "Stop all"}
           </Button>
         ) : null}
         <Button variant="quiet" aria-label="Refresh run profiles" title="Refresh" onClick={onRefresh}>

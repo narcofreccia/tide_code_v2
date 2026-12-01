@@ -36,7 +36,11 @@ interface RunState {
   quick: Record<string, boolean | undefined>;
   /** threadId → the workbench's Run popover is open (Run button, status bar chip, shortcut) */
   panelOpen: Record<string, boolean | undefined>;
+  /** projectId → service keys whose stop is in flight (`STOP_ALL`: the whole stack); `run.stop` returns once they are down */
+  stopping: Record<string, string[] | undefined>;
 }
+
+export const STOP_ALL = "*";
 
 export interface RunReview {
   plan: RunPlan;
@@ -45,7 +49,7 @@ export interface RunReview {
   threadId?: string | undefined;
 }
 
-const EMPTY: RunState = { profiles: {}, sessions: {}, plans: {}, pending: {}, review: {}, quick: {}, panelOpen: {} };
+const EMPTY: RunState = { profiles: {}, sessions: {}, plans: {}, pending: {}, review: {}, quick: {}, panelOpen: {}, stopping: {} };
 
 export const useRun = create<RunState>(() => ({ ...EMPTY }));
 
@@ -274,13 +278,41 @@ export async function startStack(projectId: string, opts: StackOptions = {}): Pr
   }
 }
 
+/** Marks `key` (or the whole stack) stopping while `work` runs, so the panel answers the click at once. */
+export async function whileStopping<T>(projectId: string, key: string, work: () => Promise<T>): Promise<T> {
+  const set = (fn: (keys: string[]) => string[]): void =>
+    useRun.setState((s) => {
+      const keys = fn(s.stopping[projectId] ?? []);
+      return { stopping: { ...s.stopping, [projectId]: keys.length === 0 ? undefined : keys } };
+    });
+  set((keys) => [...keys, key]);
+  try {
+    return await work();
+  } finally {
+    set((keys) => {
+      const i = keys.indexOf(key);
+      return i < 0 ? keys : [...keys.slice(0, i), ...keys.slice(i + 1)];
+    });
+  }
+}
+
+/** Whether a stop of `key` (undefined: of the whole stack) is in flight. */
+export function useStopping(projectId: string, key?: string): boolean {
+  return useRun((s) => {
+    const keys = s.stopping[projectId];
+    return keys !== undefined && (keys.includes(STOP_ALL) || (key !== undefined && keys.includes(key)));
+  });
+}
+
 export async function stopStack(projectId: string, key?: string): Promise<void> {
   if (refusedForLimit(projectDeviceLimitOf(projectId))) return;
-  try {
-    await call("run.stop", { projectId, ...(key === undefined ? {} : { key }) });
-  } catch (error) {
-    showToast(`Stop failed: ${errorText(error)}`);
-  }
+  await whileStopping(projectId, key ?? STOP_ALL, async () => {
+    try {
+      await call("run.stop", { projectId, ...(key === undefined ? {} : { key }) });
+    } catch (error) {
+      showToast(`Stop failed: ${errorText(error)}`);
+    }
+  });
 }
 
 export async function restartService(projectId: string, key: string): Promise<void> {

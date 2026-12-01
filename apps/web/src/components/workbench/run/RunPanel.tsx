@@ -11,6 +11,7 @@ import {
   SELECTION_DEBOUNCE_MS,
   setSelectionDebounced,
   stopStack,
+  useStopping,
   useRun,
   useRunProfiles,
   useRunSession,
@@ -233,6 +234,7 @@ export function RunPanel({
     ];
   })();
 
+  const stoppingAll = useStopping(projectId);
   return (
     <div className={`${styles.panel} ${variant === "strip" ? styles.strip : styles.pane}`} aria-label="Run stack">
       <StackHeader
@@ -245,6 +247,7 @@ export function RunPanel({
         onStart={() => void quickStart(projectId, threadId)}
         onReview={() => void reviewStack(projectId, threadId)}
         otherCount={otherCount}
+        stopping={stoppingAll}
         onStopAll={() => void (otherCount > 0 ? stopAllServers(projectId) : stopStack(projectId))}
         onRefresh={() => void loadProfiles(projectId, true)}
         onRescan={() => void rescanAll(projectId, repos, false)}

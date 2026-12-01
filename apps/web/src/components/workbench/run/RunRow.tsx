@@ -4,7 +4,7 @@ import { openPreviewTab } from "../../../state/workbench.ts";
 import { envOfThread } from "../../../state/environments.ts";
 import { previewUrlFor } from "../../../lib/previewUrls.ts";
 import { useProjectDeviceLimit } from "../../../state/deviceAccess.ts";
-import { restartService, showServiceLog, stopStack } from "../../../state/run.ts";
+import { restartService, showServiceLog, stopStack, useStopping } from "../../../state/run.ts";
 import { startService } from "../../../state/runCheckouts.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Checkbox } from "../../ui/Choice.tsx";
@@ -102,8 +102,10 @@ export function RunRow({
   const { service, key } = item;
   const state = status?.state;
   const shared = state === "external" && status?.shared === true;
-  const stateTitle = state === undefined ? "Stopped" : shared ? SHARED_TITLE : STATE_TITLE[state];
   const live = state !== undefined && (isUp(state) || state === "starting");
+  // the stop is in flight: answer the click now, `run.stop` returns once the service is down
+  const stopping = useStopping(projectId, key) && live && !shared;
+  const stateTitle = stopping ? "Stopping" : state === undefined ? "Stopped" : shared ? SHARED_TITLE : STATE_TITLE[state];
   const ports = servicePorts(item, status, planRow);
   const port = openablePort(item, status, planRow);
   const reason = state === "failed" ? status?.reason : undefined;
@@ -128,7 +130,7 @@ export function RunRow({
         />
         <span
           className={styles.dot}
-          data-state={state ?? "idle"}
+          data-state={stopping ? "stopping" : state ?? "idle"}
           role="img"
           aria-label={stateTitle}
           title={stateTitle}
@@ -162,12 +164,12 @@ export function RunRow({
             </Button>
           )}
           {live && state !== "external" ? (
-            <Button variant="quiet" aria-label={`Restart ${service.name}`} title={limit ?? "Restart"} {...off} onClick={() => void restartService(projectId, key)}>
+            <Button variant="quiet" aria-label={`Restart ${service.name}`} title={limit ?? "Restart"} disabled={off.disabled || stopping} onClick={() => void restartService(projectId, key)}>
               <Icon name="refresh" size={14} />
             </Button>
           ) : null}
           {live && !shared ? (
-            <Button variant="quiet" aria-label={`Stop ${service.name}`} title={limit ?? "Stop"} {...off} onClick={() => void stopStack(projectId, key)}>
+            <Button variant="quiet" aria-label={`Stop ${service.name}`} title={limit ?? (stopping ? "Stopping…" : "Stop")} disabled={off.disabled || stopping} onClick={() => void stopStack(projectId, key)}>
               <Icon name="stop" size={14} />
             </Button>
           ) : null}
