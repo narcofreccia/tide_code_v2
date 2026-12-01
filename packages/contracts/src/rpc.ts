@@ -444,6 +444,10 @@ export const ProjectPort = Type.Object({
   threadId: Type.Optional(Type.String()),
   branch: Type.Optional(Type.String()),
   cwd: Type.Optional(Type.String()),
+  /** who started a listener the run stack does not manage: a thread's agent, a Tide terminal, or something outside Tide */
+  origin: Type.Optional(Type.Union([Type.Literal("agent"), Type.Literal("terminal"), Type.Literal("outside")])),
+  /** Tide's own process or a thread's harness: `ports.kill` refuses it and `ports.stopAll` leaves it running */
+  protected: Type.Optional(Type.Boolean()),
 });
 export type ProjectPort = Static<typeof ProjectPort>;
 
@@ -612,6 +616,11 @@ export const rpcMethods = {
   "ports.kill": unary(
     Type.Object({ projectId: Type.String(), pid: Type.Number() }),
     Type.Object({ ok: Type.Boolean() }),
+  ),
+  /** stop the project's run stack and every other listener of the project that is not `protected` */
+  "ports.stopAll": unary(
+    Type.Object({ projectId: Type.String() }),
+    Type.Object({ stopped: Type.Number() }),
   ),
   /** issue a scoped capability ticket for `/api/preview/<ticket>/<port>/...` (loopback-only proxy + inspect mode) */
   "preview.ticket": unary(

@@ -12,7 +12,7 @@ const thread = (id: string, worktreePath: string): Thread => ({
   mode: "approval-required", interaction: "default", status: "idle", createdAt: 1, updatedAt: 1,
 });
 
-function setup(root = "/repo", linked = "/linked", nested = join(root, "trees", "nested")) {
+function setup(root = "/repo", linked = "/linked", nested = join(root, "trees", "nested"), server: { pid?: number; cwd?: string; processes?: string } = {}) {
   const model = emptyReadModel();
   model.projects.p = {
     id: "p", rootPath: root, title: "Project", createdAt: 1, updatedAt: 1,
@@ -52,7 +52,7 @@ function setup(root = "/repo", linked = "/linked", nested = join(root, "trees", 
   const ports = new PortLister({
     probe: {
       listeners,
-      processes: async () => "701 700 node\n705 800 node",
+      processes: async () => ["701 700 node", "705 800 node", server.processes ?? ""].join("\n"),
       cwds: async (pids) => new Map(pids.flatMap((pid) => {
         const hit = host.get(pid);
         return hit !== undefined ? [[pid, hit.cwd] as const] : [];
@@ -66,6 +66,8 @@ function setup(root = "/repo", linked = "/linked", nested = join(root, "trees", 
     engine: { getModel: () => model }, ports,
     ptys: { pids: (id) => id === "outer" ? [800] : [] },
     supervisor: { get: () => session, stop }, killPid, pollMs: 20,
+    ...(server.pid !== undefined ? { serverPid: server.pid } : {}),
+    ...(server.cwd !== undefined ? { serverCwd: server.cwd } : {}),
   });
   const frames: RpcFrame[] = [];
   const connection = router.connection("test", (frame) => frames.push(frame));
@@ -77,11 +79,11 @@ it("attributes live sockets to services, nested worktrees, terminal descendants,
   await connection.handleRequest("ports", "ports.project", { projectId: "p" });
   expect(frames).toEqual([{ id: "ports", result: { ports: [
     { port: 3000, pid: 701, command: "node", url: "http://127.0.0.1:3000", source: "run-stack", serviceKey: "root.web", serviceLabel: "Web", threadId: "inner", branch: "feature", cwd: "/repo/trees/nested" },
-    { port: 3001, pid: 703, command: "node", url: "http://127.0.0.1:3001", source: "worktree", threadId: "inner", branch: "inner", cwd: "/repo/trees/nested" },
-    { port: 3002, pid: 704, command: "node", url: "http://127.0.0.1:3002", source: "root", cwd: "/linked" },
-    { port: 3003, pid: 705, command: "node", url: "http://127.0.0.1:3003", source: "worktree", threadId: "outer", branch: "outer", cwd: "/outside-terminal" },
-    { port: 3004, pid: 706, command: "node", url: "http://127.0.0.1:3004", source: "root", cwd: "/repo" },
-    { port: 3007, pid: 709, command: "node", url: "http://127.0.0.1:3007", source: "worktree", threadId: "external", branch: "external", cwd: "/elsewhere/worktree/src" },
+    { port: 3001, pid: 703, command: "node", url: "http://127.0.0.1:3001", source: "worktree", threadId: "inner", branch: "inner", cwd: "/repo/trees/nested", origin: "outside" },
+    { port: 3002, pid: 704, command: "node", url: "http://127.0.0.1:3002", source: "root", cwd: "/linked", origin: "outside" },
+    { port: 3003, pid: 705, command: "node", url: "http://127.0.0.1:3003", source: "worktree", threadId: "outer", branch: "outer", cwd: "/outside-terminal", origin: "terminal" },
+    { port: 3004, pid: 706, command: "node", url: "http://127.0.0.1:3004", source: "root", cwd: "/repo", origin: "outside" },
+    { port: 3007, pid: 709, command: "node", url: "http://127.0.0.1:3007", source: "worktree", threadId: "external", branch: "external", cwd: "/elsewhere/worktree/src", origin: "outside" },
   ] } }]);
 });
 
@@ -124,7 +126,35 @@ it("uses fresh ownership before killing, routes managed listeners through stop, 
   expect(killPid).toHaveBeenCalledExactlyOnceWith(705);
 });
 
-it.each(["ports.project", "ports.subscribe", "ports.kill"])("rejects missing projects in %s", async (method) => {
+// server 900 was launched by 890 (which also runs 891, the web dev server); 940 is a harness CLI whose
+// shell 950 runs an agent's dev server; 960 is a harness helper in the server's own directory
+const TIDE_TREE = { pid: 900, cwd: "/repo/apps/server", processes: "900 890 node\n890 880 pnpm\n880 1 zsh\n703 950 node\n950 940 zsh\n940 900 claude\n704 900 opencode\n706 891 node\n891 890 pnpm\n711 960 node\n960 900 node" };
+
+it("says who started a listener and protects Tide's own processes and the harnesses", async () => {
+  const { connection, frames, host } = setup("/repo", "/linked", undefined, TIDE_TREE);
+  host.set(900, { port: 3777, cwd: "/repo/apps/server" });
+  host.set(711, { port: 3009, cwd: "/repo/apps/server" });
+  await connection.handleRequest("ports", "ports.project", { projectId: "p" });
+  const ports = (frames[0] as { result: { ports: { pid: number; origin?: string; protected?: boolean }[] } }).result.ports;
+  expect(Object.fromEntries(ports.map((port) => [port.pid, port.protected === true ? "protected" : port.origin]))).toEqual({
+    701: undefined, 703: "agent", 704: "protected", 705: "terminal", 706: "protected", 709: "outside", 711: "protected", 900: "protected",
+  });
+});
+
+it("stops the stack and every other listener of the project except the protected ones", async () => {
+  const { connection, frames, host, killPid, stop } = setup("/repo", "/linked", undefined, TIDE_TREE);
+  host.set(900, { port: 3777, cwd: "/repo/apps/server" });
+  killPid.mockImplementation((pid: number) => {
+    if (pid === 709) throw new Error("ESRCH");
+  });
+  await connection.handleRequest("harness", "ports.kill", { projectId: "p", pid: 704 });
+  await connection.handleRequest("all", "ports.stopAll", { projectId: "p" });
+  expect(frames).toMatchObject([{ id: "harness", error: { code: "forbidden" } }, { id: "all", result: { stopped: 3 } }]);
+  expect(stop).toHaveBeenCalledExactlyOnceWith("p");
+  expect(killPid.mock.calls.map(([pid]) => pid)).toEqual([703, 705, 709]);
+});
+
+it.each(["ports.project", "ports.subscribe", "ports.kill", "ports.stopAll"])("rejects missing projects in %s", async (method) => {
   const { connection, frames, listeners } = setup();
   await connection.handleRequest("missing", method, { projectId: "missing", ...(method === "ports.kill" ? { pid: 700 } : {}) });
   expect(frames).toMatchObject([{ id: "missing", error: { code: "not-found" } }]);

@@ -243,6 +243,7 @@
 .pickTag { flex: none; margin-left: auto; color: var(--muted); font-size: var(--fs-xs); }
 .pickRemove { display: flex; flex-direction: column; padding: var(--sp-1) var(--sp-2); border-top: 1px solid var(--border); }
 .pickRemoveRow { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--row-h); font-size: var(--fs-sm); }
+.otherPlace { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
 .stripPickers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2) var(--sp-1); }
 
 /* ---- checkout switches (plan dialog) ---- */

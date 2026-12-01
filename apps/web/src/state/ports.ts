@@ -5,7 +5,7 @@ import { errorText } from "../lib/dispatchOrToast.ts";
 import { projectDeviceLimitOf, refusedForLimit } from "./deviceAccess.ts";
 import { call, stream, useModel, type StreamControl } from "./model.ts";
 import { onReconnect } from "./reconnect.ts";
-import { isMethodNotFound } from "./run.ts";
+import { isMethodNotFound, stopStack } from "./run.ts";
 import { showToast } from "./toast.ts";
 
 // Phase A: a project's live listening ports (`ports.subscribe`), ref-counted per project like
@@ -84,6 +84,34 @@ export async function killProjectPort(projectId: string, pid: number): Promise<v
     await call("ports.kill", { projectId, pid });
   } catch (error) {
     showToast(`Stop failed: ${errorText(error)}`);
+  }
+}
+
+export const PROTECTED_PORT = "Tide itself or a thread's harness: not stopped from here";
+
+/** Listeners of the project the run stack does not manage: from a terminal, an agent, or outside Tide. */
+export function otherServers(ports: ProjectPort[]): ProjectPort[] {
+  return ports.filter((p) => p.source !== "run-stack");
+}
+
+/** How many processes besides the stack `stopAllServers` stops. */
+export function stoppableOthers(ports: ProjectPort[]): number {
+  return new Set(otherServers(ports).filter((p) => p.protected !== true).map((p) => p.pid)).size;
+}
+
+/** Stops the run stack and every other server of the project the server does not protect. */
+export async function stopAllServers(projectId: string): Promise<void> {
+  if (refusedForLimit(projectDeviceLimitOf(projectId))) return;
+  try {
+    await call("ports.stopAll", { projectId });
+  } catch (error) {
+    if (!isMethodNotFound(error)) {
+      showToast(`Stop failed: ${errorText(error)}`);
+      return;
+    }
+    // a server without `ports.stopAll` does not say which listeners are Tide's own: stop the stack only
+    await stopStack(projectId);
+    showToast("Stopped the stack. Stopping the other servers needs a newer tide-server; stop them one by one.");
   }
 }
 

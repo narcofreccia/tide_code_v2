@@ -223,6 +223,33 @@ describe("RunPanel", () => {
     expect(screen.getByRole("button", { name: /Start stack/ })).toBeDefined();
   });
 
+  it("lists servers Run did not start, stops one, and Stop all covers the stoppable ones", async () => {
+    const { rpc, streams } = setup({ "ports.kill": () => ({ ok: true }), "ports.stopAll": () => ({ stopped: 2 }) });
+    await screen.findByRole("region", { name: "backend" });
+    expect(screen.queryByRole("region", { name: "Other servers" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop all" })).toBeNull();
+    const base = { command: "node", url: "http://127.0.0.1:1", cwd: "/wt/t1" };
+    act(() => streams.find((s) => s.method === "ports.subscribe")?.push({ ports: [
+      { ...base, port: 8000, pid: 10, source: "run-stack", serviceKey: "backend.api" },
+      { ...base, port: 8081, pid: 11, source: "worktree", threadId: "t1", origin: "agent" },
+      { ...base, port: 8082, pid: 12, source: "root", origin: "outside" },
+      { ...base, port: 3777, pid: 13, source: "root", protected: true },
+    ] }));
+    const others = screen.getByRole("region", { name: "Other servers" });
+    expect(within(others).getAllByRole("img", { name: "Running" })).toHaveLength(3);
+    expect(within(others).getByText("agent")).toBeDefined();
+    expect(within(others).getByText("outside Tide")).toBeDefined();
+    expect(within(others).getAllByText("main checkout")).toHaveLength(2);
+    expect(within(others).queryByRole("button", { name: "Stop node on port 3777" })).toBeNull();
+    fireEvent.click(within(others).getByRole("button", { name: "Stop node on port 8081" }));
+    expect(rpc).toHaveBeenCalledWith("ports.kill", { projectId: "p1", pid: 11 });
+    const stopAll = screen.getByRole("button", { name: "Stop all" });
+    expect(stopAll.title).toBe("Stops the stack and 2 other servers of this project");
+    fireEvent.click(stopAll);
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith("ports.stopAll", { projectId: "p1" }));
+    expect(rpc).not.toHaveBeenCalledWith("run.stop", expect.anything());
+  });
+
   it("marks a service left out of the stack as off, and the Start button says how many it starts", async () => {
     setup({ "run.plan": () => plan([]) });
     await screen.findByText("metro");

@@ -7,7 +7,7 @@ import { envOfThread } from "../../../state/environments.ts";
 import { previewHostFor, previewUrlFor, rehostLoopback } from "../../../lib/previewUrls.ts";
 import { openPortInBrowser, openPortInPreview, portLabel } from "../../../lib/portActions.ts";
 import { useProjectDeviceLimit } from "../../../state/deviceAccess.ts";
-import { killProjectPort, useProjectPorts } from "../../../state/ports.ts";
+import { killProjectPort, PROTECTED_PORT, useProjectPorts } from "../../../state/ports.ts";
 import { openRunPanel, quickStart } from "../../../state/run.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -184,7 +184,7 @@ function ProjectServers({ projectId, threadId, close }: { projectId: string; thr
           <Button variant="quiet" onClick={() => openPortInBrowser(projectId, port)}>
             Open in Browser
           </Button>
-          <Button variant="quiet" disabled={limit !== undefined} title={limit} onClick={() => void killProjectPort(projectId, port.pid)}>
+          <Button variant="quiet" disabled={limit !== undefined || port.protected === true} title={limit ?? (port.protected === true ? PROTECTED_PORT : undefined)} onClick={() => void killProjectPort(projectId, port.pid)}>
             Stop
           </Button>
         </div>

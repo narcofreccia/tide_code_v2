@@ -236,3 +236,24 @@ Attribution checks managed run-stack services first, then thread worktrees and t
 processes, then the project root or linked repository checkout. Managed service sockets are matched
 against raw `lsof`/`ss` listeners and represented once as run-stack ports, rather than duplicated as
 raw listeners. Listeners with no matching project checkout or managed service are omitted.
+
+Every listener the stack does not manage carries who started it, read from the process tree (`ps`
+parents) of the same snapshot:
+
+| `origin` | Rule |
+| --- | --- |
+| `terminal` | the pid descends from a Tide terminal shell (thread terminals, `run:<projectId>`) |
+| `agent` | it descends from the server outside any terminal, deeper than a direct child: what a harness started with its shell tool |
+| `outside` | anything else (a system terminal, an editor) |
+
+A listener is `protected` instead (no `origin`) when stopping it would break Tide: the server and
+its ancestors, other descendants of the server's three nearest ancestors (the web dev server next to
+it under `pnpm dev` / `tauri dev`), a direct child of the server outside a terminal (a harness CLI),
+and a server descendant whose working directory is the server's own (a harness helper such as
+`opencode serve`). This only matters when the project is Tide itself or a harness listens from
+inside the project. `ports.kill` answers `forbidden` for a protected PID.
+
+`ports.stopAll` (`full` access) stops the project's run stack through `RunSupervisor.stop`, then
+sends `SIGTERM` to every other listener of the project that is not protected, from one fresh
+snapshot. It returns how many it stopped. An MCP server a harness spawned that listens from inside
+the worktree is not told apart from an agent's dev server and is stopped too.

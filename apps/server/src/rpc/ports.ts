@@ -9,11 +9,49 @@ import { RpcException, type RpcRouter } from "./router.ts";
 
 interface PortDeps {
   engine: Pick<Engine, "getModel">;
-  ports: Pick<PortLister, "listeners" | "list">;
+  ports: Pick<PortLister, "listeners" | "list" | "parents">;
   ptys: Pick<PtyManager, "pids">;
   supervisor: Pick<RunSupervisor, "get" | "stop">;
   pollMs?: number;
   killPid?: (pid: number) => void | Promise<void>;
+  /** tests: default `process.pid` / `process.cwd()` */
+  serverPid?: number;
+  serverCwd?: string;
+}
+
+/** How many of the server's nearest ancestors count as what launched it (`pnpm dev`, `tauri dev`, the desktop app). */
+const LAUNCHER_DEPTH = 3;
+const LIVE = new Set(["starting", "ready", "running", "external"]);
+
+/** Ancestors of `pid`, nearest first. */
+function ancestors(pid: number, parents: Map<number, number>): number[] {
+  const out: number[] = [];
+  for (let cur = parents.get(pid), hops = 0; cur !== undefined && cur > 1 && hops < 64; cur = parents.get(cur), hops++) out.push(cur);
+  return out;
+}
+
+interface Lineage {
+  serverPid: number;
+  serverCwd: string;
+  parents: Map<number, number>;
+  /** shell pids of every Tide terminal (thread terminals and run stacks) */
+  ptyPids: Set<number>;
+}
+
+/**
+ * Who started a listener, and whether stopping it would break Tide: the server and its ancestors, the
+ * rest of what launched the server (the web dev server beside it), a harness CLI the server spawned
+ * (its direct child) and a harness helper running from the server's own directory. A dev server an
+ * agent started with its shell tool sits deeper under the harness, in the worktree: `agent`, stoppable.
+ */
+function classify({ serverPid, serverCwd, parents, ptyPids }: Lineage, pid: number, cwd: string | undefined): Pick<ProjectPort, "origin" | "protected"> {
+  const chain = ancestors(pid, parents);
+  const serverChain = ancestors(serverPid, parents);
+  if (pid === serverPid || serverChain.includes(pid)) return { protected: true };
+  if (ptyPids.has(pid) || chain.some((p) => ptyPids.has(p))) return { origin: "terminal" };
+  if (chain.includes(serverPid)) return parents.get(pid) === serverPid || cwd === serverCwd ? { protected: true } : { origin: "agent" };
+  const launchers = new Set(serverChain.slice(0, LAUNCHER_DEPTH));
+  return chain.some((p) => launchers.has(p)) ? { protected: true } : { origin: "outside" };
 }
 
 const socketKey = ({ port, pid }: HostListener) => `${port}:${pid}`;
@@ -37,6 +75,14 @@ async function projectPorts(deps: PortDeps, projectId: string, fresh = false): P
 
   const threads = Object.values(model.threads).filter((t) => t.projectId === projectId && t.archivedAt === undefined);
   const session = deps.supervisor.get(projectId);
+  // terminal owners are thread ids and `run:<projectId>`
+  const owners = [...Object.keys(model.threads), ...Object.keys(model.projects).map((id) => `run:${id}`)];
+  const lineage: Lineage = {
+    serverPid: deps.serverPid ?? process.pid,
+    serverCwd: await canonical(deps.serverCwd ?? process.cwd()),
+    parents: await deps.ports.parents(),
+    ptyPids: new Set(owners.flatMap((owner) => deps.ptys.pids(owner))),
+  };
   const [roots, checkouts, services] = await Promise.all([
     Promise.all([project.rootPath, ...(project.links ?? []).map((link) => link.path)].map(canonical)),
     Promise.all(threads.map(async (thread) => ({
@@ -85,11 +131,12 @@ async function projectPorts(deps: PortDeps, projectId: string, fresh = false): P
         ...base, source: "worktree", threadId: thread.id,
         ...(thread.branch !== undefined ? { branch: thread.branch } : {}),
         cwd: cwd ?? path,
+        ...classify(lineage, pid, cwd),
       };
     }
     if (roots.some((root) => cwd !== undefined && contains(root, cwd)) ||
         checkouts.some(({ path, sockets }) => path === undefined && sockets.has(key))) {
-      return { ...base, source: "root", cwd: cwd ?? project.rootPath };
+      return { ...base, source: "root", cwd: cwd ?? project.rootPath, ...classify(lineage, pid, cwd) };
     }
     return undefined;
   }));
@@ -97,6 +144,11 @@ async function projectPorts(deps: PortDeps, projectId: string, fresh = false): P
 }
 
 export function registerPortHandlers(router: RpcRouter, deps: PortDeps): void {
+  const kill = async (pid: number): Promise<void> => {
+    if (deps.killPid !== undefined) await deps.killPid(pid);
+    else process.kill(pid, "SIGTERM");
+  };
+
   router.register("ports.project", async ({ projectId, fresh }) => ({
     ports: await projectPorts(deps, projectId, fresh),
   }));
@@ -134,8 +186,25 @@ export function registerPortHandlers(router: RpcRouter, deps: PortDeps): void {
     if (owned.length === 0) throw new RpcException("not-found", `PID ${pid} has no listener in project ${projectId}`);
     const service = owned.find((port) => port.source === "run-stack" && port.serviceKey !== undefined);
     if (service !== undefined) await deps.supervisor.stop(projectId, service.serviceKey);
-    else if (deps.killPid !== undefined) await deps.killPid(pid);
-    else process.kill(pid, "SIGTERM");
+    else if (owned.some((port) => port.protected === true)) throw new RpcException("forbidden", `PID ${pid} is Tide itself or a thread's harness`);
+    else await kill(pid);
     return { ok: true };
+  });
+
+  router.register("ports.stopAll", async ({ projectId }) => {
+    const ports = await projectPorts(deps, projectId, true);
+    const services = Object.values(deps.supervisor.get(projectId)?.services ?? {}).filter((s) => LIVE.has(s.state)).length;
+    await deps.supervisor.stop(projectId);
+    const pids = new Set(ports.filter((port) => port.source !== "run-stack" && port.protected !== true).map((port) => port.pid));
+    let stopped = services;
+    for (const pid of pids) {
+      try {
+        await kill(pid);
+        stopped += 1;
+      } catch {
+        // gone since the snapshot (a child of a service the stack just stopped)
+      }
+    }
+    return { stopped };
   });
 }

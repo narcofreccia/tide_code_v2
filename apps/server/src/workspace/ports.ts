@@ -203,6 +203,11 @@ export class PortLister {
     return out.sort((a, b) => a.port - b.port);
   }
 
+  /** pid -> parent pid of every process, from the same snapshot as `listeners`. */
+  async parents(options: { fresh?: boolean } = {}): Promise<Map<number, number>> {
+    return (await this.#snapshot(options.fresh === true)).parents;
+  }
+
   /** All listeners, one per (port, pid), for the run planner and external-service detection. */
   async listeners(options: { fresh?: boolean } = {}): Promise<HostListener[]> {
     const { listeners, cwds } = await this.#snapshot(options.fresh === true);

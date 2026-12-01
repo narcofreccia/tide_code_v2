@@ -125,6 +125,12 @@ absent and one note at the top of the panel says why.
 **Service checkbox**: each row's checkbox decides whether Run and Start stack start that service (saved
 per project). A row left out and not running is muted; the Start stack tooltip gives the count.
 
+**Other servers**: below the repo groups the Run panel lists what listens in the project's repos and
+worktrees without Run having started it, one row each: command, a pill for who started it (`agent`,
+`terminal`, `outside Tide`), the thread or `main checkout`, the port, and a hover Stop. A row that is
+Tide itself or a thread's harness shows a `Tide` pill and no Stop. **Stop all** shows while the stack
+or one of these servers is up and stops both; its tooltip gives the count of other servers.
+
 **Compare View** starts from the **Compare** tab in the New Thread dialog, which fans one prompt
 out to 2–4 worktree threads sharing a `compareGroupId`. The side-by-side view shows each
 contender's status, harness/model, cost, diff summary, and latest answer; **Pick winner** archives

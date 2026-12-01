@@ -52,6 +52,7 @@ export function StackHeader({
   onRefresh,
   onRescan,
   limit,
+  otherCount = 0,
 }: {
   summary: RunSummary;
   /** shown as the total before anything runs */
@@ -71,6 +72,8 @@ export function StackHeader({
   onRescan: () => void;
   /** R19: why this device may not start, stop or rescan the stack (limited access) */
   limit?: string | undefined;
+  /** servers of the project Run did not start that Stop all stops too */
+  otherCount?: number;
 }) {
   const total = summary.total > 0 ? summary.total : selectedCount;
   const title =
@@ -102,8 +105,13 @@ export function StackHeader({
             Start stack
           </Button>
         ) : null}
-        {summary.up > 0 || summary.worst === "starting" ? (
-          <Button variant="quiet" disabled={limit !== undefined} title={limit} onClick={onStopAll}>
+        {summary.up > 0 || summary.worst === "starting" || otherCount > 0 ? (
+          <Button
+            variant="quiet"
+            disabled={limit !== undefined}
+            title={limit ?? (otherCount === 0 ? "Stops every service of the stack" : `Stops the stack and ${otherCount} other server${otherCount === 1 ? "" : "s"} of this project`)}
+            onClick={onStopAll}
+          >
             <Icon name="stop" size={14} />
             Stop all
           </Button>

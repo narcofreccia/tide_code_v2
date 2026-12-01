@@ -50,6 +50,7 @@ export const METHOD_ACCESS: Record<keyof typeof rpcMethods, AccessNeeded> = {
   "ports.project": "limited",
   "ports.subscribe": "limited",
   "ports.kill": "full",
+  "ports.stopAll": "full",
   "preview.ticket": "limited",
   "project.detectIcon": "limited",
   "usage.summary": "limited",

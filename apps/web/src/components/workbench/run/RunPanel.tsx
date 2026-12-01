@@ -23,6 +23,8 @@ import { RunRow } from "./RunRow.tsx";
 import { StackHeader } from "./StackHeader.tsx";
 import { CheckoutPicker } from "./CheckoutPicker.tsx";
 import { listKey, useRunCheckouts } from "../../../state/runCheckouts.ts";
+import { otherServers, stopAllServers, stoppableOthers, useProjectPorts } from "../../../state/ports.ts";
+import { OtherServers } from "./OtherServers.tsx";
 import styles from "./Run.module.css";
 
 const NO_PINS: Record<string, number> = {};
@@ -195,6 +197,10 @@ export function RunPanel({
 
   // an older server has no `run.checkouts.*`: the pickers hide, so say why once
   const noCheckouts = useRunCheckouts((s) => repos.some((r) => s.lists[listKey(projectId, r.repoId)]?.unsupported === true));
+  // what listens in the project without Run having started it (a terminal, an agent, outside Tide)
+  const ports = useProjectPorts(projectId);
+  const others = useMemo(() => otherServers(ports), [ports]);
+  const otherCount = useMemo(() => stoppableOthers(ports), [ports]);
   const byRepo = (repo: RunRepo): StackService[] => services.filter((s) => s.repoId === repo.repoId);
   const hasServices = services.length > 0;
 
@@ -220,7 +226,11 @@ export function RunPanel({
         ))}
       </RepoGroup>
     ));
-    return noCheckouts ? [<p key="no-checkouts" className={styles.note}>{CHECKOUTS_UNSUPPORTED}</p>, ...groups] : groups;
+    return [
+      noCheckouts ? <p key="no-checkouts" className={styles.note}>{CHECKOUTS_UNSUPPORTED}</p> : null,
+      ...groups,
+      <OtherServers key="other-servers" projectId={projectId} ports={others} />,
+    ];
   })();
 
   return (
@@ -234,7 +244,8 @@ export function RunPanel({
         {...(variant === "strip" ? { collapsed, onToggleCollapsed: () => setCollapsed((c) => !c) } : {})}
         onStart={() => void quickStart(projectId, threadId)}
         onReview={() => void reviewStack(projectId, threadId)}
-        onStopAll={() => void stopStack(projectId)}
+        otherCount={otherCount}
+        onStopAll={() => void (otherCount > 0 ? stopAllServers(projectId) : stopStack(projectId))}
         onRefresh={() => void loadProfiles(projectId, true)}
         onRescan={() => void rescanAll(projectId, repos, false)}
       />

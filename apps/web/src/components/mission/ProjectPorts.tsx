@@ -1,7 +1,7 @@
 import type { ProjectPort } from "@tide/contracts";
 import { copyPortUrl, openPortInBrowser, openPortInPreview, portLabel } from "../../lib/portActions.ts";
 import { useProjectDeviceLimit } from "../../state/deviceAccess.ts";
-import { killProjectPort, useProjectPorts } from "../../state/ports.ts";
+import { killProjectPort, PROTECTED_PORT, useProjectPorts } from "../../state/ports.ts";
 import { Button } from "../ui/Button.tsx";
 import { Popover } from "../ui/Popover.tsx";
 import styles from "./ProjectPorts.module.css";
@@ -33,8 +33,8 @@ export function PortPill({ projectId, port }: { projectId: string; port: Project
           <Button
             variant="quiet"
             role="menuitem"
-            disabled={limit !== undefined}
-            title={limit}
+            disabled={limit !== undefined || port.protected === true}
+            title={limit ?? (port.protected === true ? PROTECTED_PORT : undefined)}
             onClick={() => { close(); void killProjectPort(projectId, port.pid); }}
           >
             Stop
