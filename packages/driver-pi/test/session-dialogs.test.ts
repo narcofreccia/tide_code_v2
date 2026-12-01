@@ -165,4 +165,9 @@ describe("buildSpawn: MCP", () => {
     expect(args).not.toContain("--no-extensions");
     expect(buildSpawn(options, {}, undefined).env[ENV_MCP_SERVERS]).toBeUndefined();
   });
+
+  it("hands an http server over as url + headers", () => {
+    const { env } = buildSpawn({ ...options, mcpServers: [{ name: "docs", transport: "http", url: "https://x/mcp", headers: { "X-Key": "k" } }] }, {}, "/tmp/tide-bridge.js");
+    expect(JSON.parse(env[ENV_MCP_SERVERS] ?? "[]")).toEqual([{ name: "docs", transport: "http", url: "https://x/mcp", headers: { "X-Key": "k" } }]);
+  });
 });

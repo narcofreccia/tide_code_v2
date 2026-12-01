@@ -18,6 +18,8 @@ export const PI_CAPS = {
   // MCP is in pi's core since 0.99 (docs/mcp.md); tide-bridge attaches Tide's server with
   // `pi.registerMcpServer()` next to the user's own mcp.json servers
   mcp: true,
+  // pi 1.1.0 `McpHttpServerConfig` ({ url, headers }) via the same registerMcpServer
+  mcpHttp: true,
   // `prompt` accepts `images: [{type:"image", data, mimeType}]` (docs/rpc.md § prompt)
   images: true,
   // sessions are `.jsonl` files; `--session <path|id>` reopens one

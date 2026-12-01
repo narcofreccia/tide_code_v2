@@ -12,6 +12,7 @@ import { ExpertsSite } from "./decisions/sites/experts.ts";
 import { createJudgeService } from "./decisions/service.ts";
 import { ExpertsReactor } from "./experts/reactor.ts";
 import { TideMcpProvisioner } from "./mcp/provision.ts";
+import { userMcpSpecs } from "./mcp/userServers.ts";
 import { delegateTargetsHint, userDefaultModel } from "./provider/delegateTargets.ts";
 import { AgentTokenStore } from "./rpc/agentTickets.ts";
 import type { DecideDefaults } from "./orchestration/decider/index.ts";
@@ -203,6 +204,8 @@ export async function createApp(options: AppOptions): Promise<App> {
   const sessions = new SessionDirectory({
     registry,
     mcp,
+    // the user's MCP servers (Settings › MCP servers), resolved per open; changes reach sessions opened afterwards
+    userMcp: (at) => userMcpSpecs(settings.mcpServersRaw(), { ...at, env: process.env }),
     log,
     model: () => engine.getModel(),
     harnessHint: () => delegateTargetsHint(registry, settings.get().providerDefaults),

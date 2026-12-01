@@ -38,6 +38,7 @@ export function acpCaps(facts: AgentFacts, flavor: AcpFlavor = GENERIC_FLAVOR, q
     planMode: facts.planMode ?? false,
     subagents: quirks?.subagents === true,
     mcp: true,
+    ...(agent?.mcpCapabilities?.http === true ? { mcpHttp: true } : {}),
     images: agent?.promptCapabilities?.image === true,
     resume: agent?.loadSession === true || hasResumeCap,
     // only known once the agent sends a `usage_update` carrying `used`/`size` (unstable ACP field)

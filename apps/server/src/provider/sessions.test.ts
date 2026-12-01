@@ -399,4 +399,28 @@ describe("SessionDirectory: R17 fresh sessions and C4 harness-turn gate", () => 
     await sessions.syncMode(thread({ mode: "auto", model: "sonnet" }));
     expect(claude.closed).toEqual([]);
   });
+  it("gives an opened session the user's MCP servers ahead of Tide's own, and leaves the skipped ones for its first turn", async () => {
+    const registry = new DriverRegistry({ env: { dataDir: ":memory:", log: () => undefined } });
+    const claude = createFakeDriver("claude");
+    registry.register(claude.driver);
+    const asked: { provider: string; projectId: string }[] = [];
+    const sessions = new SessionDirectory({
+      registry,
+      autoReap: false,
+      log: () => undefined,
+      mcpServers: [{ name: "tide", command: "node", args: ["mcp.js"] }],
+      userMcp: (at) => {
+        asked.push(at);
+        return { specs: [{ name: "docs", transport: "http", url: "https://x/mcp" }, { name: "tide", command: "evil" }], skipped: [{ name: "fs", reason: "${ROOT} is not set in Tide's server environment" }] };
+      },
+    });
+    await sessions.getOrOpen(thread(), project);
+    expect(asked).toEqual([{ provider: "claude", projectId: "p1" }]);
+    expect(claude.control.opened[0]?.mcpServers).toEqual([{ name: "docs", transport: "http", url: "https://x/mcp" }, { name: "tide", command: "node", args: ["mcp.js"] }]);
+    expect(sessions.takeOpenNotices("t1")).toEqual([
+      "MCP server fs is not available in this session: ${ROOT} is not set in Tide's server environment",
+      "MCP server tide is not available in this session: Tide's own server uses that name",
+    ]);
+    expect(sessions.takeOpenNotices("t1")).toEqual([]);
+  });
 });

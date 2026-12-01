@@ -342,12 +342,11 @@ export class ClaudeSession implements ProviderSession {
     const options = this.#options;
     const mcpServers: Record<string, unknown> = {};
     for (const server of options.mcpServers) {
-      mcpServers[server.name] = {
-        type: "stdio",
-        command: server.command,
-        ...(server.args ? { args: server.args } : {}),
-        ...(server.env ? { env: server.env } : {}),
-      };
+      // SDK `McpHttpServerConfig` (sdk.d.ts 0.3.296): `{ type: "http", url, headers? }`
+      mcpServers[server.name] =
+        server.transport === "http"
+          ? { type: "http", url: server.url, ...(server.headers ? { headers: server.headers } : {}) }
+          : { type: "stdio", command: server.command, ...(server.args ? { args: server.args } : {}), ...(server.env ? { env: server.env } : {}) };
     }
     const model = options.model ?? this.#config.defaultModel;
     const env = { MCP_TOOL_TIMEOUT: String(TIDE_MCP_TOOL_TIMEOUT_MS), ...process.env, ...instanceEnv(this.#config, this.#env), ...options.env };

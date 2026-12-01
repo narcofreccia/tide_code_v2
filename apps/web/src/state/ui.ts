@@ -7,7 +7,7 @@ export type FocusMode = "thread" | "split" | "workbench";
 /** `threads` is the per-project "All threads" list opened from Mission Control. */
 /** `prs` is the PR tab (R10), `usage` the usage glass-box page. */
 export type View = "mission" | "thread" | "settings" | "experts" | "threads" | "prs" | "usage" | "compare";
-export type SettingsSection = "general" | "projects" | "inbox" | "notifications" | "providers" | "git" | "decisions" | "automations" | "teams" | "appearance" | "keyboard" | "environments" | "glassBox" | "about";
+export type SettingsSection = "general" | "projects" | "inbox" | "notifications" | "providers" | "git" | "decisions" | "automations" | "teams" | "appearance" | "keyboard" | "environments" | "glassBox" | "mcp" | "about";
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
   "general",
@@ -23,6 +23,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   "keyboard",
   "environments",
   "glassBox",
+  "mcp",
   "about",
 ];
 

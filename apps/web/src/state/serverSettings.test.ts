@@ -140,6 +140,7 @@ const PATCH_BY_KEY: { [K in keyof Required<UserSettingsPatch>]: { patch: UserSet
   followUpMode: { patch: { followUpMode: "steer" }, expect: { followUpMode: "steer" } },
   limitPolicy: { patch: { limitPolicy: "manual" }, expect: { limitPolicy: "manual" } },
   teams: { patch: { teams: [TEAM] }, expect: { teams: [TEAM] } },
+  mcpServers: { patch: { mcpServers: [{ name: "m", enabled: true, transport: "http", url: "https://x" }] }, expect: { mcpServers: [{ name: "m", enabled: true, transport: "http", url: "https://x" }] } },
   inbox: { patch: { inbox: { workingSection: true } }, expect: { inbox: { ...FULL.inbox, workingSection: true } } },
   git: { patch: { git: { pushBaseAfterMerge: true } }, expect: { git: { ...FULL.git, pushBaseAfterMerge: true } } },
   providerInstances: { patch: { providerInstances: [] }, expect: { providerInstances: [] } },

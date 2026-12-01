@@ -1,10 +1,11 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
-import { BUNDLED_PROVIDER_KINDS, ProviderInstanceConfig, ProviderKind, Team, type DecisionSites, type DecisionsSettings, type GitSettings, InboxSettings, type UserSettings, type UserSettingsPatch } from "@tide/contracts";
+import { BUNDLED_PROVIDER_KINDS, type McpServerConfig, ProviderInstanceConfig, ProviderKind, Team, type DecisionSites, type DecisionsSettings, type GitSettings, InboxSettings, type UserSettings, type UserSettingsPatch } from "@tide/contracts";
 import { Check } from "typebox/value";
 import { JEV_CONTEXT_TOKENS, USD_PER_MILLION_INPUT_TOKENS } from "./decisions/client.ts";
 import { DEFAULT_BASE_URL, DEFAULT_MODEL } from "./decisions/wire.ts";
+import { loadMcpServers, mcpServersProblem, mergeMcpServers, redactMcpServers } from "./mcp/userServers.ts";
 import { presetTeams } from "./teams/presets.ts";
 
 /**
@@ -37,6 +38,8 @@ interface StoredSettings {
   keybindings?: Record<string, string>;
   /** R16: appended to the title prompt */
   titleInstructions?: string;
+  /** MCP servers Tide adds to every session; literal env / header values live only here (clients get them redacted) */
+  mcpServers?: McpServerConfig[];
 }
 
 const DEFAULT_GIT: GitSettings = { mergeStrategy: "squash", deleteBranchOnMerge: true, confirmMergeBack: true, pushThreadBranches: "never", syncBaseWithRemote: true, pushBaseAfterMerge: false, generateMessages: true };
@@ -218,7 +221,7 @@ export class SettingsStore {
   }
 
   get(): UserSettings {
-    const { decisions, continueAfterRestart, followUpMode, limitPolicy, teams, inbox, git, textModel, providerInstances, environment, relay, glassBox, keybindings, titleInstructions, ...rest } = this.#state;
+    const { decisions, continueAfterRestart, followUpMode, limitPolicy, teams, inbox, git, textModel, providerInstances, environment, relay, glassBox, keybindings, titleInstructions, mcpServers, ...rest } = this.#state;
     return {
       ...rest,
       keybindings: { ...(keybindings ?? {}) },
@@ -235,6 +238,7 @@ export class SettingsStore {
       providerInstances: structuredClone(providerInstances ?? []),
       ...(textModel !== undefined ? { textModel: { ...textModel } } : {}),
       ...(titleInstructions !== undefined ? { titleInstructions } : {}),
+      ...(mcpServers !== undefined ? { mcpServers: redactMcpServers(mcpServers) } : {}),
       decisions: decisionsDto(decisions),
       continueAfterRestart: continueAfterRestart ?? false,
       followUpMode: followUpMode ?? "steer",
@@ -247,6 +251,11 @@ export class SettingsStore {
   /** R9: relay url + key for the server-side relay client only. */
   relayConfig(): { url: string; key?: string } | undefined {
     return this.#state.relay === undefined ? undefined : { ...this.#state.relay };
+  }
+
+  /** The user's MCP servers with their real env / header values, for session delivery only (never on the wire). */
+  mcpServersRaw(): McpServerConfig[] {
+    return structuredClone(this.#state.mcpServers ?? []);
   }
 
   /** The stored key, for the server-side decisions client only. */
@@ -268,6 +277,9 @@ export class SettingsStore {
     if (typeof patch.titleInstructions === "string" && patch.titleInstructions.trim().length > MAX_TITLE_INSTRUCTIONS) {
       throw new SettingsError(`titleInstructions must be at most ${MAX_TITLE_INSTRUCTIONS} characters`);
     }
+    const mcpProblem = patch.mcpServers !== undefined ? mcpServersProblem(patch.mcpServers) : undefined;
+    if (mcpProblem !== undefined) throw new SettingsError(mcpProblem);
+    const mcpServers = patch.mcpServers !== undefined ? mergeMcpServers(patch.mcpServers, this.#state.mcpServers, (message) => new SettingsError(message)) : this.#state.mcpServers;
     const next: StoredSettings = {
       providerDefaults: patch.providerDefaults ?? this.#state.providerDefaults,
       worktreeByDefault: patch.worktreeByDefault ?? this.#state.worktreeByDefault,
@@ -285,6 +297,7 @@ export class SettingsStore {
       glassBox: { ...this.#state.glassBox, ...(patch.glassBox?.limitsInStatusBar !== undefined ? { limitsInStatusBar: patch.glassBox.limitsInStatusBar } : {}), ...(patch.glassBox?.readHarnessLogs !== undefined ? { readHarnessLogs: patch.glassBox.readHarnessLogs } : {}), ...(patch.glassBox?.antigravityLimits !== undefined ? { antigravityLimits: patch.glassBox.antigravityLimits } : {}) },
       ...(this.#state.textModel !== undefined ? { textModel: this.#state.textModel } : {}),
       ...(this.#state.titleInstructions !== undefined ? { titleInstructions: this.#state.titleInstructions } : {}),
+      ...(mcpServers !== undefined ? { mcpServers: structuredClone(mcpServers) } : {}),
     };
     if (patch.inbox?.snoozeOptions !== undefined && patch.inbox.snoozeOptions.length === 0) delete next.inbox?.snoozeOptions; // empty = back to the defaults
     if (patch.titleInstructions === null || (typeof patch.titleInstructions === "string" && patch.titleInstructions.trim() === "")) delete next.titleInstructions;
@@ -338,6 +351,7 @@ export class SettingsStore {
     }
     const r = (raw ?? {}) as Partial<StoredSettings>;
     const textModel = loadTextModel(r.textModel);
+    const mcpServers = loadMcpServers(r.mcpServers);
     return {
       providerDefaults: typeof r.providerDefaults === "object" && r.providerDefaults !== null ? r.providerDefaults : {},
       worktreeByDefault: typeof r.worktreeByDefault === "boolean" ? r.worktreeByDefault : DEFAULTS.worktreeByDefault,
@@ -350,6 +364,7 @@ export class SettingsStore {
       git: loadGit(r.git),
       ...(typeof r.titleInstructions === "string" && r.titleInstructions.trim() !== "" ? { titleInstructions: r.titleInstructions.trim().slice(0, MAX_TITLE_INSTRUCTIONS) } : {}),
       ...(textModel !== undefined ? { textModel } : {}),
+      ...(mcpServers !== undefined ? { mcpServers } : {}),
       providerInstances: Array.isArray(r.providerInstances) ? r.providerInstances.filter((p): p is ProviderInstanceConfig => Check(ProviderInstanceConfig, p)) : [],
       ...(typeof r.environment === "object" && r.environment !== null ? { environment: {
         ...(typeof r.environment.name === "string" ? { name: r.environment.name } : {}),

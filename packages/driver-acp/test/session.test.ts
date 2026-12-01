@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { NormalizedEvent, OpenSessionOptions, ProviderSession } from "@tide/contracts";
-import { createAcpInstance } from "../src/index.ts";
+import { createAcpInstance, toAcpMcpServers } from "../src/index.ts";
 import type { AcpConfig, JsonRpcMessage } from "../src/types.ts";
 import { FixtureAgent, loadFixture } from "./fake-agent.ts";
 
@@ -252,6 +252,22 @@ describe("AcpSession turns", () => {
   it("MCP servers are sent in ACP's stdio shape (env as name/value array)", async () => {
     const { agent } = await open([CONFIG], { mcpServers: [{ name: "tide", command: "/usr/bin/node", args: ["mcp.js"], env: { TIDE_TOKEN: "x" } }] });
     expect(sent(agent, "session/new")[0]?.params).toMatchObject({ mcpServers: [{ name: "tide", command: "/usr/bin/node", args: ["mcp.js"], env: [{ name: "TIDE_TOKEN", value: "x" }] }] });
+  });
+
+  it("an http MCP server the agent did not advertise is skipped with an info row, never sent", async () => {
+    const { agent, session } = await open([CONFIG, "synthetic/simple-turn"], {
+      mcpServers: [{ name: "tide", command: "/usr/bin/node" }, { name: "docs", transport: "http", url: "https://x/mcp" }],
+    });
+    expect((sent(agent, "session/new")[0]?.params as { mcpServers: { name: string }[] }).mcpServers.map((s) => s.name)).toEqual(["tide"]);
+    const events = await collect(session.send({ text: "hi" }));
+    expect(events).toContainEqual({ type: "activity", activity: { kind: "info", text: "MCP server docs is not available in this session: this agent does not accept HTTP MCP servers" } });
+  });
+
+  it("toAcpMcpServers maps http servers when the agent accepts them", () => {
+    expect(toAcpMcpServers([{ name: "docs", transport: "http", url: "https://x/mcp", headers: { "X-Key": "k" } }], true)).toEqual({
+      servers: [{ type: "http", name: "docs", url: "https://x/mcp", headers: [{ name: "X-Key", value: "k" }] }],
+      skipped: [],
+    });
   });
 
   it("the agent dying mid-turn settles the turn with an error", async () => {

@@ -15,6 +15,7 @@ export const CODEX_CAPS = {
   planMode: true,
   subagents: true,
   mcp: true,
+  mcpHttp: true,
   images: true,
   resume: true,
   contextUsage: true,

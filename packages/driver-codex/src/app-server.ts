@@ -1,5 +1,5 @@
 import { spawn as nodeSpawn } from "node:child_process";
-import type { McpServerSpec } from "@tide/contracts";
+import type { McpHttpServerSpec, McpServerSpec, McpStdioServerSpec } from "@tide/contracts";
 import { prepareSpawn } from "@tide/contracts/cli";
 import { JsonRpcConnection, type RequestId } from "./jsonrpc.ts";
 import type { ChildLike, CodexConfig, SpawnFn, TimerLike } from "./types.ts";
@@ -77,13 +77,13 @@ export interface AppServerOptions {
  * to forward **from the app-server's own environment** (verified live against codex 0.147).
  * So the value goes in the child's env and only the variable's *name* reaches the command
  * line. Two servers wanting different values for the same variable cannot both be forwarded;
- * the loser falls back to the visible inline form and says so in the log.
+ * the second one starts without it and the log says so (an inline value would be visible in `ps`).
  */
 function appendMcpServerArgs(
   args: string[],
   env: Record<string, string>,
   key: string,
-  server: McpServerSpec,
+  server: McpStdioServerSpec,
   extra: { disabledTools?: readonly string[]; enabledTools?: readonly string[]; omitToolsFrom?: readonly string[] } = {},
   log?: (message: string) => void,
 ): void {
@@ -107,10 +107,43 @@ function appendMcpServerArgs(
       forwarded.push(name);
       continue;
     }
-    log?.(`[codex] ${name} is already forwarded with a different value; passing it to ${server.name} on the command line instead`);
-    args.push("-c", `${key}.env.${name}=${JSON.stringify(value)}`);
+    // never inline the value: argv is world-readable and the value may be a secret
+    log?.(`[codex] ${name} is already forwarded with a different value; ${server.name} starts without it`);
   }
   if (forwarded.length > 0) args.push("-c", `${key}.env_vars=[${forwarded.map((name) => JSON.stringify(name)).join(", ")}]`);
+}
+
+/** An env var name for one header of one server, unique within `env` unless it already holds `value`. */
+function headerEnvName(env: Record<string, string>, server: string, header: string, value: string): string {
+  const base = `TIDE_MCP_${server}_${header}`.toUpperCase().replace(/[^A-Z0-9_]/g, "_");
+  let name = base;
+  for (let i = 2; env[name] !== undefined && env[name] !== value; i++) name = `${base}_${i}`;
+  return name;
+}
+
+/**
+ * A streamable-HTTP server (verified against codex 0.172: `codex mcp add --url … --bearer-token-env-var`
+ * writes `url` + `bearer_token_env_var`, and `-c mcp_servers.<n>.env_http_headers={"H"="VAR"}` shows up in
+ * `codex mcp get --json` as `transport.env_http_headers`). Header values, like stdio env, ride in the
+ * child's env by name only: an `Authorization: Bearer …` header becomes `bearer_token_env_var`, any other
+ * header an `env_http_headers` entry.
+ */
+function appendMcpHttpServerArgs(args: string[], env: Record<string, string>, key: string, server: McpHttpServerSpec): void {
+  args.push("-c", `${key}.url=${JSON.stringify(server.url)}`);
+  args.push("-c", `${key}.tool_timeout_sec=${TIDE_MCP_TOOL_TIMEOUT_SEC.toFixed(1)}`);
+  const byEnv: string[] = [];
+  for (const [header, value] of Object.entries(server.headers ?? {})) {
+    const bearer = header.toLowerCase() === "authorization" ? /^Bearer\s+(.+)$/i.exec(value) : null;
+    const name = headerEnvName(env, server.name, header, bearer ? bearer[1]! : value);
+    if (bearer) {
+      env[name] = bearer[1]!;
+      args.push("-c", `${key}.bearer_token_env_var=${JSON.stringify(name)}`);
+    } else {
+      env[name] = value;
+      byEnv.push(`${JSON.stringify(header)}=${JSON.stringify(name)}`);
+    }
+  }
+  if (byEnv.length > 0) args.push("-c", `${key}.env_http_headers={${byEnv.join(", ")}}`);
 }
 
 export function mcpEnvAndArgs(servers: McpServerSpec[], log?: (message: string) => void): { args: string[]; env: Record<string, string> } {
@@ -118,7 +151,9 @@ export function mcpEnvAndArgs(servers: McpServerSpec[], log?: (message: string) 
   const env: Record<string, string> = {};
   for (const server of servers) {
     const key = `mcp_servers.${server.name}`;
-    if (server.name === "tide") {
+    if (server.transport === "http") {
+      appendMcpHttpServerArgs(args, env, key, server);
+    } else if (server.name === "tide") {
       appendMcpServerArgs(args, env, key, server, { disabledTools: TIDE_DIRECT_ONLY_TOOLS }, log);
       appendMcpServerArgs(
         args,

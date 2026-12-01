@@ -36,7 +36,7 @@ describe("Settings view", () => {
     const nav = screen.getByLabelText("Settings sections");
     expect([...nav.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
       "General", "Projects", "Providers", "Appearance", "Keyboard",
-      "Inbox", "Notifications", "Git", "Teams", "About",
+      "Inbox", "Notifications", "Git", "Teams", "MCP servers", "About",
     ]);
     expect(screen.queryByText("Decisions")).toBeNull();
     expect(screen.getByText("Refresh all")).toBeDefined();

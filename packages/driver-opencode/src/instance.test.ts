@@ -73,7 +73,10 @@ describe("OpencodeInstance", () => {
       ...baseOptions,
       model: "opencode/big-pickle",
       systemPromptAppend: "be terse",
-      mcpServers: [{ name: "tide", command: "node", args: ["mcp.js"], env: { A: "1" } }],
+      mcpServers: [
+        { name: "tide", command: "node", args: ["mcp.js"], env: { A: "1" } },
+        { name: "docs", transport: "http", url: "https://mcp.example/mcp", headers: { "X-Key": "k" } },
+      ],
     });
     expect(session.nativeSessionId).toBe("ses_fake");
     expect(api.created[0]).toMatchObject({
@@ -88,9 +91,12 @@ describe("OpencodeInstance", () => {
       ],
     });
     expect(api.instructions).toEqual([{ key: INSTRUCTION_KEY, value: "be terse" }]);
-    expect(api.mcp).toEqual([{ directory: "/repo", name: "tide-t1", command: ["node", "mcp.js"] }]);
+    expect(api.mcp).toEqual([
+      { directory: "/repo", name: "tide-t1", config: { type: "local", command: ["node", "mcp.js"], environment: { A: "1" } } },
+      { directory: "/repo", name: mcpServerName("docs", "t1"), config: { type: "remote", url: "https://mcp.example/mcp", headers: { "X-Key": "k" } } },
+    ]);
     await session.close();
-    expect(api.mcpRemoved).toEqual([{ directory: "/repo", name: "tide-t1" }]);
+    expect(api.mcpRemoved).toEqual([{ directory: "/repo", name: "tide-t1" }, { directory: "/repo", name: mcpServerName("docs", "t1") }]);
     await instance.dispose();
   });
 
@@ -114,6 +120,24 @@ describe("OpencodeInstance", () => {
     // a later session that registers clears the hint
     api.addMcpServer = async () => undefined;
     await instance.openSession({ ...baseOptions, threadId: "t2", mcpServers: [{ name: "tide", command: "node" }] });
+    expect((await instance.status()).hint).toBeUndefined();
+    await instance.dispose();
+  });
+
+  it("a user MCP server that fails to register shows as its own info row, without the Tide hint", async () => {
+    const { instance, api } = harness();
+    api.addMcpServer = async (input) => {
+      if (input.config.type === "remote") throw new Error("HTTP 400");
+    };
+    const session = await instance.openSession({ ...baseOptions, mcpServers: [{ name: "tide", command: "node" }, { name: "docs", transport: "http", url: "https://x" }] });
+    const events: NormalizedEvent[] = [];
+    const done = (async () => {
+      for await (const event of session.send({ text: "hi" })) events.push(event);
+    })();
+    await new Promise((resolve) => setImmediate(resolve));
+    api.succeeded();
+    await done;
+    expect(events[1]).toEqual({ type: "activity", activity: { kind: "info", text: "MCP server docs is not available in this session: OpenCode could not register it (HTTP 400)" } });
     expect((await instance.status()).hint).toBeUndefined();
     await instance.dispose();
   });

@@ -111,7 +111,12 @@ export interface OpencodeApi {
   agents(input: { directory: string }): Promise<WireAgent[]>;
   /** the user's config entries in load order (never written by Tide) */
   config(input: { directory: string }): Promise<WireConfigEntry[]>;
-  addMcpServer(input: { directory: string; name: string; command: string[]; env?: Record<string, string> }): Promise<void>;
+  addMcpServer(input: { directory: string; name: string; config: OpencodeMcpConfig }): Promise<void>;
   removeMcpServer(input: { directory: string; name: string }): Promise<void>;
   info(): Promise<{ version: string; pid: number }>;
 }
+
+/** `Mcp.LocalConfig` / `Mcp.RemoteConfig` of @opencode/schema 2.0.27 (the `config` body of `PUT /api/experimental/mcp/<name>`) */
+export type OpencodeMcpConfig =
+  | { type: "local"; command: string[]; environment?: Record<string, string> }
+  | { type: "remote"; url: string; headers?: Record<string, string> };

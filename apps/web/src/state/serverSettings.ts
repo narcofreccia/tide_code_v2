@@ -194,6 +194,7 @@ export function applyPatch(settings: UserSettings, patch: UserSettingsPatch): Us
   if (patch.followUpMode !== undefined) next.followUpMode = patch.followUpMode;
   if (patch.limitPolicy !== undefined) next.limitPolicy = patch.limitPolicy;
   if (patch.teams !== undefined) next.teams = patch.teams;
+  if (patch.mcpServers !== undefined) next.mcpServers = patch.mcpServers;
   if (patch.providerInstances !== undefined) next.providerInstances = patch.providerInstances;
   if (patch.inbox !== undefined) next.inbox = { ...settings.inbox, ...defined(patch.inbox) };
   if (patch.git !== undefined) next.git = { ...settings.git, ...defined(patch.git) };

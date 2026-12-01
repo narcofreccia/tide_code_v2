@@ -8,7 +8,7 @@ import { agentFor, OpencodeSession, type AgentChoice } from "./session.ts";
 import { shellQuote } from "./shell.ts";
 import { toSlashCommands, type SlashCatalog } from "./slash.ts";
 import { buildStatus, primaryAgents } from "./status.ts";
-import type { OpencodeApi, OpencodeConfig } from "./types.ts";
+import type { OpencodeApi, OpencodeConfig, OpencodeMcpConfig } from "./types.ts";
 import { sessionRuleset, userRules } from "./permissions.ts";
 import type { ModelRef, WireAgent, WireConfigEntry, WireModel, WireTokens } from "./wire.ts";
 
@@ -222,21 +222,27 @@ export class OpencodeInstance implements ProviderInstance {
 
     const mcpNames: string[] = [];
     const mcpFailures: string[] = [];
+    const notices: string[] = [];
     for (const server of options.mcpServers) {
       const name = mcpServerName(server.name, options.threadId);
+      const config: OpencodeMcpConfig =
+        server.transport === "http"
+          ? { type: "remote", url: server.url, ...(server.headers ? { headers: server.headers } : {}) }
+          : { type: "local", command: [server.command, ...(server.args ?? [])], ...(server.env ? { environment: server.env } : {}) };
       try {
-        await api.addMcpServer({ directory: options.cwd, name, command: [server.command, ...(server.args ?? [])], ...(server.env ? { env: server.env } : {}) });
+        await api.addMcpServer({ directory: options.cwd, name, config });
         mcpNames.push(name);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         this.#env.log(`[opencode] could not register MCP server ${name}: ${message}`);
-        mcpFailures.push(`${server.name}: ${message}`);
+        if (server.name === "tide") mcpFailures.push(`${server.name}: ${message}`);
+        else notices.push(`MCP server ${server.name} is not available in this session: OpenCode could not register it (${message})`);
       }
     }
-    // the servers Tide passes are its own (board, delegation, secrets): their absence must show
+    // Tide's own server (board, delegation, secrets): its absence must show, here and as a provider hint
     const mcpFailure = mcpFailures.length > 0 ? mcpFailures.join("; ") : undefined;
-    const mcpNotice = mcpFailure !== undefined ? `Tide tools are not available in this session: OpenCode could not register Tide's MCP server (${mcpFailure})` : undefined;
-    if (options.mcpServers.length > 0) this.#noteMcp(mcpFailure);
+    if (mcpFailure !== undefined) notices.unshift(`Tide tools are not available in this session: OpenCode could not register Tide's MCP server (${mcpFailure})`);
+    if (options.mcpServers.some((server) => server.name === "tide")) this.#noteMcp(mcpFailure);
 
     const session = new OpencodeSession(
       this.#env,
@@ -250,7 +256,7 @@ export class OpencodeInstance implements ProviderInstance {
         ...(contextWindow !== undefined ? { contextWindow } : {}),
         ...(baseline ? { baseline } : {}),
         ...(mcpNames.length > 0 ? { mcpNames } : {}),
-        ...(mcpNotice !== undefined ? { notices: [mcpNotice] } : {}),
+        ...(notices.length > 0 ? { notices } : {}),
         resolveModel: (id, effort) => this.#resolveModel(options.cwd, id, effort),
         slash: () => this.#slash(options.cwd),
         onClosed: (closed) => this.#sessions.delete(closed),

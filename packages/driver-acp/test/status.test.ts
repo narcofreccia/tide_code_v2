@@ -36,6 +36,7 @@ describe("status()", () => {
       planMode: true,
       subagents: false,
       mcp: true,
+      mcpHttp: true,
       images: true,
       resume: true,
       contextUsage: false,

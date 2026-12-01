@@ -18,14 +18,28 @@ export function agentEnv(config: AcpConfig, env: DriverEnv, sessionEnv?: Record<
   };
 }
 
-/** ACP's stdio MCP server shape: `env` is an array of `{name, value}`, `args` always present. */
-export function toAcpMcpServers(servers: McpServerSpec[]): { name: string; command: string; args: string[]; env: { name: string; value: string }[] }[] {
-  return servers.map((server) => ({
-    name: server.name,
-    command: server.command,
-    args: server.args ?? [],
-    env: Object.entries(server.env ?? {}).map(([name, value]) => ({ name, value })),
-  }));
+export type AcpMcpServer =
+  | { name: string; command: string; args: string[]; env: { name: string; value: string }[] }
+  | { type: "http"; name: string; url: string; headers: { name: string; value: string }[] };
+
+/**
+ * ACP's MCP server shapes: stdio has `env` as an array of `{name, value}` and `args` always present;
+ * http (`type: "http"`, `headers` as `{name, value}`) only goes to an agent whose `initialize` advertised
+ * `mcpCapabilities.http` — otherwise the server is skipped with a reason the session shows.
+ */
+export function toAcpMcpServers(servers: McpServerSpec[], http = false): { servers: AcpMcpServer[]; skipped: { name: string; reason: string }[] } {
+  const out: AcpMcpServer[] = [];
+  const skipped: { name: string; reason: string }[] = [];
+  const pairs = (record: Record<string, string> | undefined): { name: string; value: string }[] => Object.entries(record ?? {}).map(([name, value]) => ({ name, value }));
+  for (const server of servers) {
+    if (server.transport === "http") {
+      if (http) out.push({ type: "http", name: server.name, url: server.url, headers: pairs(server.headers) });
+      else skipped.push({ name: server.name, reason: "this agent does not accept HTTP MCP servers" });
+      continue;
+    }
+    out.push({ name: server.name, command: server.command, args: server.args ?? [], env: pairs(server.env) });
+  }
+  return { servers: out, skipped };
 }
 
 /**

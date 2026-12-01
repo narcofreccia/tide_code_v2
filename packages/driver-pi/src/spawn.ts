@@ -26,12 +26,12 @@ export function buildSpawn(
   if (model) args.push("--model", model);
   // R8: a thinking level; pi clamps it to what the model supports
   if (options.effort) args.push("--thinking", options.effort);
-  const mcpServers = options.mcpServers.map((server) => ({
-    name: server.name,
-    command: server.command,
-    ...(server.args ? { args: server.args } : {}),
-    ...(server.env ? { env: server.env } : {}),
-  }));
+  // pi 1.1.0 `registerMcpServer` takes `{ url, headers }` as well (McpHttpServerConfig); the bridge maps both
+  const mcpServers = options.mcpServers.map((server) =>
+    server.transport === "http"
+      ? { name: server.name, transport: "http" as const, url: server.url, ...(server.headers ? { headers: server.headers } : {}) }
+      : { name: server.name, command: server.command, ...(server.args ? { args: server.args } : {}), ...(server.env ? { env: server.env } : {}) },
+  );
   return {
     args,
     env: {

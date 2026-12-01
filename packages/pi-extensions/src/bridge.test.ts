@@ -158,6 +158,19 @@ describe("tide-bridge MCP", () => {
     expect(fake.mcp).toEqual([{ name: "tide", config: expect.objectContaining({ command: "node", args: ["mcp.js"], env: { TIDE_AGENT_TOKEN: "t" }, exposure: "direct" }) }]);
   });
 
+  it("registers an http server by url and keeps resolved values literal for pi's templating", () => {
+    const servers = [
+      { name: "docs", transport: "http", url: "https://mcp.example/mcp", headers: { Authorization: "Bearer a$b" } },
+      { name: "local", command: "x", env: { K: "!rm" } },
+      { name: "nourl", transport: "http" },
+    ];
+    const fake = loadFake({ [ENV_MCP_SERVERS]: JSON.stringify(servers) });
+    expect(fake.mcp).toEqual([
+      { name: "docs", config: expect.objectContaining({ type: "http", url: "https://mcp.example/mcp", headers: { Authorization: "Bearer a$$b" }, exposure: "direct" }) },
+      { name: "local", config: expect.objectContaining({ command: "x", env: { K: "$!rm" } }) },
+    ]);
+  });
+
   it("skips malformed entries and survives a registration that throws", () => {
     const fake = loadFake({ [ENV_MCP_SERVERS]: JSON.stringify([{ name: "bad name!", command: "x" }, { name: "ok", command: "x" }]) }, (f) => {
       f.pi["registerMcpServer"] = () => {

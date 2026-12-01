@@ -186,10 +186,12 @@ export class AcpSession implements ProviderSession {
     this.init = init;
     this.#ctx.onInitialized?.(init);
     const meta = systemPromptMeta(this.#quirks, this.#options.systemPromptAppend);
+    const mcp = toAcpMcpServers(this.#options.mcpServers, init.agentCapabilities?.mcpCapabilities?.http === true);
+    for (const { name, reason } of mcp.skipped) this.#notice(`MCP server ${name} is not available in this session: ${reason}`);
     const base = {
       cwd: this.#options.cwd,
       ...(meta ? { _meta: meta } : {}),
-      mcpServers: toAcpMcpServers(this.#options.mcpServers),
+      mcpServers: mcp.servers,
       ...(init.agentCapabilities?.sessionCapabilities?.additionalDirectories && this.#options.linkedDirs?.length
         ? { additionalDirectories: this.#options.linkedDirs.map((dir) => dir.path) }
         : {}),

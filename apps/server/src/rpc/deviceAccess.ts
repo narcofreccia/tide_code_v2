@@ -95,6 +95,7 @@ export const METHOD_ACCESS: Record<keyof typeof rpcMethods, AccessNeeded> = {
   "pty.resize": "full",
   "pty.kill": "full",
   "pty.list": "full",
+  "mcp.harness.list": "limited",
   "run.profiles.get": "limited",
   "run.plan": "limited",
   "run.subscribe": "limited",

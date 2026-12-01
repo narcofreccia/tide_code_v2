@@ -3,6 +3,7 @@ import { THREAD_TOOLS_HINT } from "@tide/tide-mcp";
 import { composeSystemPromptAppend, linkedRepoPreamble, resolveLinkedDirs } from "./links.ts";
 import type { DriverRegistry } from "./registry.ts";
 import { resumeLossOf, type ResumeLoss } from "./sessionNotices.ts";
+import { userMcpSkippedText, withUserServers, type UserMcpResult } from "../mcp/userServers.ts";
 
 const IDLE_MS = 30 * 60_000;
 const REAP_INTERVAL_MS = 60_000;
@@ -69,6 +70,12 @@ export interface SessionDirectoryOptions {
   mcpServers?: McpServerSpec[];
   /** per-thread MCP servers (the Tide board/delegation tools, carrying an agent token) */
   mcp?: { serversFor(threadId: string): McpServerSpec[]; revoke(threadId: string): void };
+  /**
+   * The user's own MCP servers (Settings › MCP servers) for a session of `provider` in `projectId`,
+   * resolved (see mcp/userServers.ts). Re-read per open: a settings change reaches sessions opened
+   * after it; a live session keeps what it was opened with.
+   */
+  userMcp?: (at: { provider: ProviderKind; projectId: string }) => UserMcpResult;
   /** one line naming the harnesses tide_delegate can target right now and their default models; re-read per open */
   harnessHint?: () => string | undefined;
   /** user provider defaults (e.g. Codex multiAgentMode), re-read per open and reconfigure */
@@ -160,6 +167,9 @@ export class SessionDirectory {
   #idleMs: number;
   #mcpServers: McpServerSpec[];
   #mcp: { serversFor(threadId: string): McpServerSpec[]; revoke(threadId: string): void } | undefined;
+  #userMcp: SessionDirectoryOptions["userMcp"];
+  /** info rows for the turn that opened the session (user MCP servers that could not be given) */
+  #openNotices = new Map<string, string[]>();
   #harnessHint: (() => string | undefined) | undefined;
   #providerDefaults: (() => UserSettings["providerDefaults"]) | undefined;
   #log: (msg: string, data?: unknown) => void;
@@ -179,6 +189,7 @@ export class SessionDirectory {
     this.#idleMs = options.idleMs ?? IDLE_MS;
     this.#mcpServers = options.mcpServers ?? [];
     this.#mcp = options.mcp;
+    this.#userMcp = options.userMcp;
     this.#harnessHint = options.harnessHint;
     this.#providerDefaults = options.providerDefaults;
     this.#log = options.log ?? (() => undefined);
@@ -277,6 +288,7 @@ export class SessionDirectory {
     const defaults = this.#providerDefaults?.();
     const isDelegate = thread.delegatedBy !== undefined || thread.role === "delegate";
     const multiAgentMode = codexMultiAgentModeOf(thread, defaults);
+    const mcp = withUserServers(this.#userMcp?.({ provider: thread.provider, projectId: project.id }) ?? { specs: [], skipped: [] }, [...this.#mcpServers, ...(this.#mcp?.serversFor(thread.id) ?? [])]);
     const session = await instance.openSession({
       threadId: thread.id,
       cwd,
@@ -288,7 +300,7 @@ export class SessionDirectory {
       interaction: thread.interaction,
       ...(isDelegate ? { isDelegate: true } : {}),
       ...(multiAgentMode !== undefined ? { multiAgentMode } : {}),
-      mcpServers: [...this.#mcpServers, ...(this.#mcp?.serversFor(thread.id) ?? [])],
+      mcpServers: mcp.specs,
       ...(linkedDirs.length > 0 ? { linkedDirs } : {}),
       ...(systemPromptAppend !== undefined ? { systemPromptAppend } : {}),
     });
@@ -328,6 +340,8 @@ export class SessionDirectory {
       this.#log(`[provider] ${thread.id}: resume of ${resume} did not hold (${loss.reason}); a new native session started`);
       this.#resumeLost.set(thread.id, loss);
     } else this.#resumeLost.delete(thread.id);
+    if (mcp.skipped.length > 0) this.#openNotices.set(thread.id, mcp.skipped.map(userMcpSkippedText));
+    else this.#openNotices.delete(thread.id);
     return session;
   }
 
@@ -335,6 +349,13 @@ export class SessionDirectory {
    * D1: the session just opened for the thread is a new native session although the server asked
    * to resume one. Read once (the reactor records the boundary on the turn that opened it).
    */
+  /** Info rows for the turn that opened the thread's session; taken once. */
+  takeOpenNotices(threadId: string): string[] {
+    const notices = this.#openNotices.get(threadId) ?? [];
+    this.#openNotices.delete(threadId);
+    return notices;
+  }
+
   takeResumeLoss(threadId: string): ResumeLoss | undefined {
     const loss = this.#resumeLost.get(threadId);
     this.#resumeLost.delete(threadId);
@@ -378,6 +399,7 @@ export class SessionDirectory {
     if (!entry) return;
     this.#entries.delete(threadId);
     this.#resumeLost.delete(threadId);
+    this.#openNotices.delete(threadId);
     // the agent token only lives as long as the harness process that was handed it
     this.#mcp?.revoke(threadId);
     try {

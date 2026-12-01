@@ -41,6 +41,8 @@ export interface DriverCaps {
    * sub-agent reports — and the session surfaces it through `ProviderSession.onHarnessTurn`.
    */
   harnessTurns?: boolean;
+  /** the session accepts `transport: "http"` MCP servers (undefined = stdio only) */
+  mcpHttp?: boolean;
 }
 
 /**
@@ -87,12 +89,24 @@ export interface ProviderStatus {
   rateLimits?: RateLimit[];
 }
 
-export interface McpServerSpec {
+export interface McpStdioServerSpec {
   name: string;
+  /** absent = stdio (Tide's own server and every spec before http support) */
+  transport?: "stdio";
   command: string;
   args?: string[];
   env?: Record<string, string>;
 }
+
+export interface McpHttpServerSpec {
+  name: string;
+  transport: "http";
+  url: string;
+  headers?: Record<string, string>;
+}
+
+/** Values are resolved (no `${NAME}` left). A driver that cannot deliver one skips it with an info activity, never silently. */
+export type McpServerSpec = McpStdioServerSpec | McpHttpServerSpec;
 
 /** W1: a linked repository the session may reach, resolved from the project's links. */
 export interface LinkedDir {

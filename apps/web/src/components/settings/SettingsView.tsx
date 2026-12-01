@@ -17,6 +17,7 @@ import { KeyboardSection, META as keyboard } from "./KeyboardSection.tsx";
 import { EnvironmentsSection, META as environments } from "./EnvironmentsSection.tsx";
 import { AboutSection, META as about } from "./AboutSection.tsx";
 import { GlassBoxSection, META as glassBox } from "./GlassBoxSection.tsx";
+import { McpServersSection, META as mcp } from "./McpServersSection.tsx";
 import { searchSettings, type SectionMeta } from "./search.ts";
 import { rowId } from "./ui/saved.ts";
 import { MachineSlotContext, SettingsGateContext, type SettingsGate } from "./ui/SettingsPage.tsx";
@@ -41,12 +42,13 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
   keyboard,
   environments,
   glassBox,
+  mcp,
   about,
 };
 
 const FLASH_MS = 1200;
 const CORE_SECTIONS: SettingsSection[] = ["general", "projects", "providers", "appearance", "keyboard"];
-const WORKFLOW_SECTIONS: SettingsSection[] = ["inbox", "notifications", "git", "teams"];
+const WORKFLOW_SECTIONS: SettingsSection[] = ["inbox", "notifications", "git", "teams", "mcp"];
 const ADVANCED_SECTIONS: SettingsSection[] = ["automations", "decisions", "glassBox", "environments"];
 
 /** Sections whose values live on the server: per-environment ones plus Keyboard (the primary's keybindings). */
@@ -97,6 +99,8 @@ function Body({ section }: { section: SettingsSection }) {
       return <EnvironmentsSection />;
     case "glassBox":
       return <GlassBoxSection />;
+    case "mcp":
+      return <McpServersSection />;
     default:
       return <AboutSection />;
   }

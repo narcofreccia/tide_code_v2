@@ -2,6 +2,7 @@ import { Type, type Static, type TSchema } from "typebox";
 import { AgentCommand, ClientCommand } from "./commands.ts";
 import { EventRecord } from "./events.ts";
 import { UserSettings, UserSettingsPatch } from "./settings.ts";
+import { HarnessMcpListResult } from "./mcp.ts";
 import { Activity, AttachmentRef, ImageBlob, ImageInput, JudgeSite, JudgeSource, MergeStrategy, ProjectIcon, ProviderInstanceConfig, ProviderKind, PullRequest, RateLimit, ReadModel, RepoIdentity, RuntimeMode, ScheduledTask, SlashCommandInfo, Team, RunCheckout, RunCheckoutInfo, RunPlan, RunProfile, RunRepo, RunServiceStatus, RunSession } from "./domain.ts";
 
 export * from "./settings.ts";
@@ -766,6 +767,8 @@ export const rpcMethods = {
   "pty.list": unary(Type.Object({ threadId: Type.Optional(Type.String()), ownerId: Type.Optional(Type.String()) }), Type.Object({ ptys: Type.Array(Type.Object({ ptyId: Type.String(), title: Type.Optional(Type.String()), alive: Type.Boolean(), label: Type.Optional(Type.String()) })) })),
   // ---- R13: run stack ----
   /** the project's repos (root + links) with their profiles as loaded right now */
+  /** MCP servers each harness configures for itself (user files, and the project's when `projectId` is given); read-only, no secret values */
+  "mcp.harness.list": unary(Type.Object({ projectId: Type.Optional(Type.String()) }), HarnessMcpListResult),
   "run.profiles.get": unary(Type.Object({ projectId: Type.String() }), Type.Object({ repos: Type.Array(RunRepo) })),
   /** rescan one repo (manifests, then the text model when `useModel`), write `<repo>/.tide/run.json` */
   "run.profiles.scan": unary(Type.Object({ projectId: Type.String(), repoId: Type.String(), useModel: Type.Optional(Type.Boolean()) }), RunRepo),

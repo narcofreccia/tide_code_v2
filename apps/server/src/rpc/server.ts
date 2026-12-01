@@ -48,6 +48,7 @@ import { createHttpHandler } from "./http.ts";
 import { ALLOWED_HOSTS_ENV, createHostPolicy, hostRefusal, parseAllowedHosts, relayOriginOf } from "./hostOrigin.ts";
 import { PairingCodes, safeEqual } from "./pairing.ts";
 import { registerPortHandlers } from "./ports.ts";
+import { registerMcpHandlers } from "./mcp.ts";
 import { PreviewProxy } from "./previewProxy.ts";
 import { registerRunStackHandlers } from "./runStack.ts";
 import type { RunSupervisor } from "../run/supervisor.ts";
@@ -269,6 +270,7 @@ export async function startServer(deps: ServerDeps): Promise<ServerHandle> {
   });
   registerPortHandlers(router, { engine, ports: workspace.ports, ptys: workspace.ptys, supervisor: runStack });
   registerProjectIconHandlers(router, { engine });
+  registerMcpHandlers(router, { engine, providers: config.providers, settings });
   registerRunProfileHandlers(router, runProfileDeps);
   // no-worktree threads write attachments into the project root; drop upload dirs older than 30 days
   void (async () => {

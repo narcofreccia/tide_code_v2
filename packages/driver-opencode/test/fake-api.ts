@@ -1,5 +1,5 @@
 import { AsyncQueue } from "../src/async-queue.ts";
-import type { OpencodeApi, PromptFile } from "../src/types.ts";
+import type { OpencodeApi, OpencodeMcpConfig, PromptFile } from "../src/types.ts";
 import type {
   FormValue,
   ModelRef,
@@ -58,7 +58,7 @@ export class FakeOpencodeApi implements OpencodeApi {
   readonly agentSwitches: string[] = [];
   readonly modelSwitches: ModelRef[] = [];
   readonly instructions: { key: string; value: unknown }[] = [];
-  readonly mcp: { directory: string; name: string; command: string[] }[] = [];
+  readonly mcp: { directory: string; name: string; config: OpencodeMcpConfig }[] = [];
   readonly mcpRemoved: { directory: string; name: string }[] = [];
   interrupts = 0;
   subscribes = 0;
@@ -232,8 +232,8 @@ export class FakeOpencodeApi implements OpencodeApi {
     return this.configEntries;
   }
 
-  async addMcpServer(input: { directory: string; name: string; command: string[] }): Promise<void> {
-    this.mcp.push({ directory: input.directory, name: input.name, command: input.command });
+  async addMcpServer(input: { directory: string; name: string; config: OpencodeMcpConfig }): Promise<void> {
+    this.mcp.push({ directory: input.directory, name: input.name, config: input.config });
   }
 
   async removeMcpServer(input: { directory: string; name: string }): Promise<void> {

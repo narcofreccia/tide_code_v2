@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import type { McpServerSpec } from "@tide/contracts";
+import type { McpStdioServerSpec } from "@tide/contracts";
 import type { AgentTokenStore } from "../rpc/agentTickets.ts";
 
 export interface McpEntry {
@@ -62,7 +62,7 @@ export class TideMcpProvisioner {
     return this.#url;
   }
 
-  serversFor(threadId: string): McpServerSpec[] {
+  serversFor(threadId: string): McpStdioServerSpec[] {
     if (this.#url === undefined) return [];
     return [
       {

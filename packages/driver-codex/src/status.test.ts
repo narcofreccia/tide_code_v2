@@ -214,7 +214,21 @@ describe("mode mapping", () => {
     expect(TIDE_MCP_TOOL_TIMEOUT_SEC).toBeGreaterThan(600);
   });
 
-  it("keeps MCP secrets off argv, and only falls back to the visible form on a value collision", () => {
+  it("adds an http server by url, its headers forwarded by env var name (bearer token apart)", () => {
+    const { args, env } = mcpEnvAndArgs([
+      { name: "docs", transport: "http", url: "https://mcp.example/mcp", headers: { Authorization: "Bearer k3y", "X-Api-Key": "s3cret" } },
+    ]);
+    expect(args).toEqual([
+      "-c", 'mcp_servers.docs.url="https://mcp.example/mcp"',
+      "-c", "mcp_servers.docs.tool_timeout_sec=900.0",
+      "-c", 'mcp_servers.docs.bearer_token_env_var="TIDE_MCP_DOCS_AUTHORIZATION"',
+      "-c", 'mcp_servers.docs.env_http_headers={"X-Api-Key"="TIDE_MCP_DOCS_X_API_KEY"}',
+    ]);
+    expect(env).toEqual({ TIDE_MCP_DOCS_AUTHORIZATION: "k3y", TIDE_MCP_DOCS_X_API_KEY: "s3cret" });
+    expect(args.join(" ")).not.toMatch(/k3y|s3cret/);
+  });
+
+  it("keeps MCP secrets off argv, even when two servers want different values for one variable", () => {
     const { args, env } = mcpEnvAndArgs(
       [
         { name: "tide", command: "node", env: { TIDE_AGENT_TOKEN: "s3cret" } },
@@ -226,7 +240,8 @@ describe("mode mapping", () => {
     expect(env).toEqual({ TIDE_AGENT_TOKEN: "s3cret" });
     expect(args).toContain('mcp_servers.tide.env_vars=["TIDE_AGENT_TOKEN"]');
     expect(args.join(" ")).not.toContain("s3cret");
-    // …the second cannot be, since one process env holds one value per name
-    expect(args).toContain('mcp_servers.other.env.TIDE_AGENT_TOKEN="different"');
+    // …the second cannot be, since one process env holds one value per name; it starts without it
+    expect(args.join(" ")).not.toContain("different");
+    expect(args.some((a) => a.startsWith("mcp_servers.other.env"))).toBe(false);
   });
 });

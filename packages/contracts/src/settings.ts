@@ -1,5 +1,6 @@
 import { Type, type Static } from "typebox";
 import { MergeStrategy, ProviderInstanceConfig, ProviderKind, RuntimeMode, Team } from "./domain.ts";
+import { McpServerConfig } from "./mcp.ts";
 
 // User settings (server-side, per environment). Kept apart from rpc.ts, which re-exports it.
 
@@ -117,6 +118,8 @@ export const UserSettings = Type.Object({
   textModel: Type.Optional(Type.Object({ provider: ProviderKind, model: Type.Optional(Type.String()) })),
   /** R16: free text appended to the auto-title prompt ("start with the ticket id", "≤ 5 words", …); a project's own instructions win */
   titleInstructions: Type.Optional(Type.String({ maxLength: 500 })),
+  /** MCP servers Tide gives every harness session on top of the harness's own (names unique); literal env/header values come back as MCP_REDACTED */
+  mcpServers: Type.Optional(Type.Array(McpServerConfig)),
 });
 export type UserSettings = Static<typeof UserSettings>;
 export const UserSettingsPatch = Type.Object({
@@ -150,5 +153,7 @@ export const UserSettingsPatch = Type.Object({
   textModel: Type.Optional(Type.Union([Type.Object({ provider: ProviderKind, model: Type.Optional(Type.String()) }), Type.Null()])),
   /** null clears it */
   titleInstructions: Type.Optional(Type.Union([Type.String({ maxLength: 500 }), Type.Null()])),
+  /** replaces the whole list; an env/header value equal to MCP_REDACTED keeps the stored one (same server name and key) */
+  mcpServers: Type.Optional(Type.Array(McpServerConfig)),
 });
 export type UserSettingsPatch = Static<typeof UserSettingsPatch>;

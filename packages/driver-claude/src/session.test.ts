@@ -83,7 +83,10 @@ describe("ClaudeSession", () => {
       mode: "full-access",
       model: "opus",
       systemPromptAppend: "be terse",
-      mcpServers: [{ name: "tide", command: "node", args: ["mcp.js"], env: { A: "1" } }],
+      mcpServers: [
+        { name: "tide", command: "node", args: ["mcp.js"], env: { A: "1" } },
+        { name: "docs", transport: "http", url: "https://mcp.example/mcp", headers: { Authorization: "Bearer k" } },
+      ],
       env: { TIDE_THREAD: "t1" },
     });
     const events: NormalizedEvent[] = [];
@@ -95,7 +98,10 @@ describe("ClaudeSession", () => {
     expect(options["includePartialMessages"]).toBe(true);
     expect(options["model"]).toBe("opus");
     expect(options["systemPrompt"]).toEqual({ type: "preset", preset: "claude_code", append: "be terse" });
-    expect(options["mcpServers"]).toEqual({ tide: { type: "stdio", command: "node", args: ["mcp.js"], env: { A: "1" } } });
+    expect(options["mcpServers"]).toEqual({
+      tide: { type: "stdio", command: "node", args: ["mcp.js"], env: { A: "1" } },
+      docs: { type: "http", url: "https://mcp.example/mcp", headers: { Authorization: "Bearer k" } },
+    });
     expect((options["env"] as Record<string, string>)["TIDE_THREAD"]).toBe("t1");
     expect(Number((options["env"] as Record<string, string>)["MCP_TOOL_TIMEOUT"])).toBeGreaterThanOrEqual(TIDE_MCP_TOOL_TIMEOUT_MS);
     // never narrow the user's own configuration

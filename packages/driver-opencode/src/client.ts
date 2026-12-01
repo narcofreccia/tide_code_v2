@@ -1,4 +1,4 @@
-import type { OpencodeApi, PromptFile } from "./types.ts";
+import type { OpencodeApi, OpencodeMcpConfig, PromptFile } from "./types.ts";
 import type {
   FormValue,
   ModelRef,
@@ -188,10 +188,8 @@ export class HttpOpencodeApi implements OpencodeApi {
     return this.#request("GET", `/api/config?${located(input.directory)}`);
   }
 
-  async addMcpServer(input: { directory: string; name: string; command: string[]; env?: Record<string, string> }): Promise<void> {
-    await this.#request("PUT", `/api/experimental/mcp/${encodeURIComponent(input.name)}?${located(input.directory)}`, {
-      config: { type: "local", command: input.command, ...(input.env ? { environment: input.env } : {}) },
-    });
+  async addMcpServer(input: { directory: string; name: string; config: OpencodeMcpConfig }): Promise<void> {
+    await this.#request("PUT", `/api/experimental/mcp/${encodeURIComponent(input.name)}?${located(input.directory)}`, { config: input.config });
   }
 
   async removeMcpServer(input: { directory: string; name: string }): Promise<void> {

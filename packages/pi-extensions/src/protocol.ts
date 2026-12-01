@@ -252,12 +252,9 @@ export function parseConfigArgs(args: string): BridgeConfig | undefined {
 
 // ---- MCP servers ----------------------------------------------------------------------
 
-export interface McpServerWire {
-  name: string;
-  command: string;
-  args?: string[];
-  env?: Record<string, string>;
-}
+export type McpServerWire =
+  | { name: string; transport?: "stdio"; command: string; args?: string[]; env?: Record<string, string> }
+  | { name: string; transport: "http"; url: string; headers?: Record<string, string> };
 
 export function parseMcpServers(raw: string | undefined): McpServerWire[] {
   if (!raw) return [];
@@ -266,8 +263,9 @@ export function parseMcpServers(raw: string | undefined): McpServerWire[] {
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((entry): entry is McpServerWire => {
       if (typeof entry !== "object" || entry === null) return false;
-      const server = entry as Partial<McpServerWire>;
-      return typeof server.name === "string" && /^[A-Za-z0-9_-]+$/.test(server.name) && typeof server.command === "string";
+      const server = entry as { name?: unknown; transport?: unknown; command?: unknown; url?: unknown };
+      if (typeof server.name !== "string" || !/^[A-Za-z0-9_-]+$/.test(server.name)) return false;
+      return server.transport === "http" ? typeof server.url === "string" : typeof server.command === "string";
     });
   } catch {
     return [];
@@ -279,12 +277,35 @@ export function parseMcpServers(raw: string | undefined): McpServerWire[] {
  * default (`codemode`) hides tools from the model unless codemode is on (docs/mcp.md § Control
  * tool exposure); Tide's board/delegation tools must be callable like Claude's and Codex's.
  */
-export function mcpServerConfig(server: McpServerWire): { command: string; args: string[]; env?: Record<string, string>; exposure: "direct"; description: string } {
+export function mcpServerConfig(
+  server: McpServerWire,
+):
+  | { command: string; args: string[]; env?: Record<string, string>; exposure: "direct"; description: string }
+  | { type: "http"; url: string; headers?: Record<string, string>; exposure: "direct"; description: string } {
+  const description = server.name === "tide" ? "Tide: experts board and cross-harness delegation" : `Attached by Tide (${server.name})`;
+  if (server.transport === "http") {
+    const headers = server.headers && Object.keys(server.headers).length > 0 ? literalValues(server.headers) : undefined;
+    return { type: "http", url: server.url, ...(headers ? { headers } : {}), exposure: "direct", description };
+  }
   return {
     command: server.command,
     args: server.args ?? [],
-    ...(server.env && Object.keys(server.env).length > 0 ? { env: server.env } : {}),
+    ...(server.env && Object.keys(server.env).length > 0 ? { env: literalValues(server.env) } : {}),
     exposure: "direct",
-    description: server.name === "tide" ? "Tide: experts board and cross-harness delegation" : `Attached by Tide (${server.name})`,
+    description,
   };
+}
+
+/**
+ * pi reads MCP env and header values as templates (`${NAME}`/`$NAME` from its env, a leading `!` runs a
+ * shell command; pi 1.1.0 resolve-config-value.js). Tide's values are already resolved, so each is escaped
+ * to stay literal: `$$` is a literal `$`, `$!` a literal `!`.
+ */
+export function literalConfigValue(value: string): string {
+  const escaped = value.replaceAll("$", () => "$$");
+  return escaped.startsWith("!") ? `$${escaped}` : escaped;
+}
+
+function literalValues(values: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, literalConfigValue(value)]));
 }

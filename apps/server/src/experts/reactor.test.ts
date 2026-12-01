@@ -22,7 +22,7 @@ const config: ServerConfig = {
 
 function agentTokenOf(options: OpenSessionOptions): string {
   const tide = options.mcpServers.find((s: McpServerSpec) => s.name === "tide");
-  const token = tide?.env?.["TIDE_AGENT_TOKEN"];
+  const token = tide !== undefined && tide.transport !== "http" ? tide.env?.["TIDE_AGENT_TOKEN"] : undefined;
   if (token === undefined) throw new Error("session was not given a tide MCP server");
   return token;
 }
