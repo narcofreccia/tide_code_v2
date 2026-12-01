@@ -28,6 +28,14 @@ describe("projection: usage and limit gauges (R20)", () => {
     expect(base.limits).toBeUndefined();
   });
 
+  it("a grouped rate limit stays on the thread and never becomes the instance gauge", () => {
+    const m = replay(base, [
+      rec(4, { type: "usage.reported", turnId: "u1", threadId: "t1", providerId: "antigravity", rateLimit: { status: "ok", remainingPct: 66, window: "weekly", group: "Claude and GPT models", at: 4 }, at: 4 }),
+    ]);
+    expect(m.limits?.["antigravity"]).toBeUndefined();
+    expect(m.threads["t1"]?.rateLimit?.group).toBe("Claude and GPT models");
+  });
+
   it("usage.corrected takes cost back from the turn and the thread, once marked, without touching updatedAt", () => {
     const reported = replay(base, [
       rec(4, { type: "usage.reported", turnId: "u1", threadId: "t1", usage: { inputTokens: 6, outputTokens: 700, costUsd: 162.05 }, at: 4 }),

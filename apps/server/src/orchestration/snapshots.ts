@@ -7,18 +7,18 @@ import type { Database, SqlStatement } from "../db/sqlite.ts";
  * then stop matching and boot falls back to a full replay, which rebuilds the right model and
  * writes a fresh snapshot on the next shutdown. Forgetting a bump means a stale model.
  */
-export const MODEL_SCHEMA = 7;
+export const MODEL_SCHEMA = 8;
 /**
  * sha256 of the `ReadModel` TypeBox schema (sorted keys, annotations dropped) that MODEL_SCHEMA
  * describes. `snapshotSchema.test.ts` fails when the schema's shape changes and prints the new
  * value: bump MODEL_SCHEMA and paste it here.
  */
-export const MODEL_SCHEMA_HASH = "c4d6f208fe3772dc0f458bd373a47269d55579a0949d698f5c31b29487c7617d";
+export const MODEL_SCHEMA_HASH = "7e7c2d38cf45ce759bb4d9f963cc6f736de02ae18c57effc14f8d5bccd9cbd9a";
 /**
  * sha256 of the projector sources (`packages/contracts/src/projection*.ts`) that MODEL_SCHEMA
  * describes. `snapshotSchema.test.ts` fails when projector logic changes and prints the new value.
  */
-export const PROJECTOR_HASH = "1272e345a36e6af949f8009b5f5540e939ac7d3568e43ad1b9f32383dbb61070";
+export const PROJECTOR_HASH = "de1d58a3a76677552df526c3beb712ee9afb111a01e78139ee52bfce953b8295";
 /**
  * Tag stored with snapshots in production builds: changes whenever MODEL_SCHEMA, the ReadModel
  * shape, or projector logic changes — NOT on unrelated app version bumps — so routine releases

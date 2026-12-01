@@ -8,6 +8,7 @@ import {
   type ProviderKind,
   type ProviderStatus,
   type ProviderStatusDto,
+  type RateLimit,
 } from "@tide/contracts";
 
 const STATUS_TTL_MS = 60_000;
@@ -57,7 +58,15 @@ export interface RegistryOptions {
   ttlMs?: number;
   /** builds user instances (settings.providerInstances); without it `syncInstances` is a no-op */
   factory?: InstanceFactory;
+  /**
+   * Limit windows read outside the driver (the opt-in Antigravity `/usage` reading), merged into
+   * the DTO on every status answer, cached or not. Asked only for installed, signed-in instances;
+   * the hook owns its own rate limiting.
+   */
+  extraLimits?: ExtraLimits;
 }
+
+export type ExtraLimits = (entry: { id: string; kind: ProviderKind; label: string }, refresh: boolean) => Promise<RateLimit[] | undefined>;
 
 /** A driver that failed to start or answer is reported, never thrown, to the client. */
 function unusable(entry: { id: string; kind: ProviderKind; label: string }, err: unknown): ProviderStatusDto {
@@ -122,9 +131,11 @@ export class DriverRegistry {
   #env: DriverEnv;
   #now: () => number;
   #ttl: number;
+  #extraLimits: ExtraLimits | undefined;
 
   constructor(options: RegistryOptions) {
     this.#env = options.env;
+    this.#extraLimits = options.extraLimits;
     this.#now = options.now ?? (() => Date.now());
     this.#ttl = options.ttlMs ?? STATUS_TTL_MS;
     this.#factory = options.factory;
@@ -279,7 +290,7 @@ export class DriverRegistry {
     }
     const now = this.#now();
     const cached = this.#status.get(id);
-    if (!refresh && cached && now - cached.at < this.#ttl) return cached.dto;
+    if (!refresh && cached && now - cached.at < this.#ttl) return this.#withExtraLimits(entry, cached.dto, refresh);
     let dto: ProviderStatusDto;
     try {
       const instance = await this.#instanceOf(entry);
@@ -290,7 +301,18 @@ export class DriverRegistry {
     }
     // a sync may have replaced the entry while status() ran: never cache a stale answer
     if (this.#entries.get(id) === entry) this.#status.set(id, { at: now, dto });
-    return dto;
+    return this.#withExtraLimits(entry, dto, refresh);
+  }
+
+  async #withExtraLimits(entry: Entry, dto: ProviderStatusDto, refresh: boolean): Promise<ProviderStatusDto> {
+    if (!this.#extraLimits || !dto.installed || !dto.loggedIn) return dto;
+    let extra: RateLimit[] | undefined;
+    try {
+      extra = await this.#extraLimits({ id: entry.id, kind: entry.kind, label: entry.label }, refresh);
+    } catch (err) {
+      this.#env.log(`[provider] extra limits for ${entry.id} failed`, err);
+    }
+    return extra && extra.length > 0 ? { ...dto, rateLimits: [...(dto.rateLimits ?? []), ...extra] } : dto;
   }
 
   async dispose(): Promise<void> {

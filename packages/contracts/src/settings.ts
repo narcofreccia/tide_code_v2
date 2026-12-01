@@ -97,6 +97,11 @@ export const UserSettings = Type.Object({
     limitsInStatusBar: Type.Boolean(),
     /** the usage page may read the harnesses' own local logs for spend made outside Tide */
     readHarnessLogs: Type.Boolean(),
+    /**
+     * Opt-in, absent = off: the Antigravity status probe also runs `agy -p /usage` (outside ACP) to
+     * read its limit windows. Google asked outside tools not to; the settings dialog says so.
+     */
+    antigravityLimits: Type.Optional(Type.Boolean()),
   }),
   /** R9: optional self-hosted relay this server dials out to (apps/relay); the key is never returned, `hasKey` says whether one is stored */
   relay: Type.Optional(Type.Object({ url: Type.String(), hasKey: Type.Boolean() })),
@@ -136,7 +141,7 @@ export const UserSettingsPatch = Type.Object({
   /** replaces the whole list; ids must be unique and must not shadow a bundled kind */
   providerInstances: Type.Optional(Type.Array(ProviderInstanceConfig)),
   environment: Type.Optional(Type.Object({ name: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })), sshHost: Type.Optional(Type.Union([Type.String(), Type.Null()])), lanBind: Type.Optional(Type.Boolean()), /** null clears it */ projectsDir: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])) })),
-  glassBox: Type.Optional(Type.Object({ limitsInStatusBar: Type.Optional(Type.Boolean()), readHarnessLogs: Type.Optional(Type.Boolean()) })),
+  glassBox: Type.Optional(Type.Object({ limitsInStatusBar: Type.Optional(Type.Boolean()), readHarnessLogs: Type.Optional(Type.Boolean()), antigravityLimits: Type.Optional(Type.Boolean()) })),
   /** replaces the whole map; an empty string value resets that id to its default */
   keybindings: Type.Optional(Type.Record(Type.String(), Type.String())),
   /** null disconnects and forgets the relay */

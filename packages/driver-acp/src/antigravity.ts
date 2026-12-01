@@ -1,5 +1,6 @@
 import type { DriverEnv, ProviderDriver, ProviderInstance } from "@tide/contracts";
 import { completeAntigravity } from "./antigravity-complete.ts";
+import { antigravityQuotaError, antigravityQuotaNotice } from "./antigravity-quota.ts";
 import { AcpInstance } from "./instance.ts";
 import { ANTIGRAVITY_INSTALL_COMMAND, ANTIGRAVITY_PROFILE } from "./profiles.ts";
 import { nodeSpawn } from "./spawn.ts";
@@ -15,6 +16,7 @@ export const ANTIGRAVITY_FLAVOR: AcpFlavor = {
   notInstalledHint: (label, command) => `${label} could not be started (\`${command}\` not found): install it with \`${ANTIGRAVITY_INSTALL_COMMAND}\``,
   minVersion: { major: 1, minor: 5, hint: "Antigravity CLI 1.5 or newer is needed for ACP: run `agy update`" },
   complete: completeAntigravity,
+  quota: { notice: antigravityQuotaNotice, error: antigravityQuotaError },
 };
 
 /** server.json `providers.antigravity` merged with the instance's settings. */

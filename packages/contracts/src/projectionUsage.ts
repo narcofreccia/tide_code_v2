@@ -77,7 +77,7 @@ export function applyUsageEvent(model: ReadModel, event: UsageEvent, mut = false
         next = patchModel(next, { turns: put(next.turns, turn.id, { ...turn, usage: addUsage(turn.usage, event.usage) }, mut) }, mut);
       }
       // a report that names its window is also the instance's gauge for that window (the limit is per account, not per thread)
-      if (event.rateLimit?.window !== undefined && event.providerId !== undefined) {
+      if (event.rateLimit?.window !== undefined && event.rateLimit.group === undefined && event.providerId !== undefined) {
         if (mut) {
           next.limits ??= {};
           const byWindow = next.limits[event.providerId] ?? {};

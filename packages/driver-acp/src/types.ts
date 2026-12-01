@@ -1,4 +1,4 @@
-import type { CompletionRequest, CompletionResult, DriverEnv, NormalizedEvent, ProviderKind } from "@tide/contracts";
+import type { CompletionRequest, CompletionResult, DriverEnv, NormalizedEvent, ProviderKind, RateLimit } from "@tide/contracts";
 
 /**
  * One configured ACP agent. The server resolves registry agents (`acpAgentId`) to a launch
@@ -37,6 +37,14 @@ export interface AcpFlavor {
   terminalCommand?: (command: string, nativeSessionId: string, cwd: string) => string | undefined;
   /** one-shot tools-off completion (titles, commit messages, judge fallback); absent = `oneShot: false` */
   complete?: (config: AcpConfig, env: DriverEnv, request: CompletionRequest, deps?: AcpDeps) => Promise<CompletionResult>;
+  /** the agent's own out-of-quota signals; a match ends the turn as an error with a `limited` rate limit */
+  quota?: AcpQuotaSignals;
+}
+
+/** Recognises an agent's quota notice (an assistant chunk) or quota error (a failed prompt). */
+export interface AcpQuotaSignals {
+  notice: (text: string, now: number) => RateLimit | undefined;
+  error: (message: string, now: number) => RateLimit | undefined;
 }
 
 export const GENERIC_FLAVOR: AcpFlavor = { kind: "acp" };

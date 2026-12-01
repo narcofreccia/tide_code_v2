@@ -29,12 +29,32 @@ export function usedPct(limit: RateLimit): number | undefined {
   return limit.remainingPct === undefined ? undefined : Math.max(0, Math.min(100, 100 - limit.remainingPct));
 }
 
+export type LimitWindows = Partial<Record<LimitWindow, RateLimit>>;
+
+/** One quota pool of a harness that keeps several (Antigravity: "Gemini Models", "Claude and GPT models"). */
+export interface LimitGroup {
+  name: string;
+  windows: LimitWindows;
+}
+
 export interface InstanceLimits {
   /** instance id (`claude`, `codex:work`) */
   id: string;
   provider: ProviderKind;
-  /** the latest report per window */
-  windows: Partial<Record<LimitWindow, RateLimit>>;
+  /** the latest report per window, for reports that name no group */
+  windows: LimitWindows;
+  /** grouped reports (`RateLimit.group`), in first-seen order */
+  groups?: LimitGroup[];
+}
+
+/** Every window set of an instance: the ungrouped one, then each group's. */
+export function allWindowSets(entry: InstanceLimits): LimitWindows[] {
+  return [entry.windows, ...(entry.groups ?? []).map((g) => g.windows)];
+}
+
+/** Every report an instance holds, grouped or not. */
+export function allLimits(entry: InstanceLimits): RateLimit[] {
+  return allWindowSets(entry).flatMap((w) => Object.values(w).filter((l): l is RateLimit => l !== undefined));
 }
 
 /** `codex:work` -> `codex`; an id that names no kind falls back to a thread on that instance. */
@@ -71,9 +91,19 @@ export function selectInstanceLimits(
 ): InstanceLimits[] {
   const byId = new Map<string, InstanceLimits>();
   const put = (id: string, provider: ProviderKind, window: LimitWindow, limit: RateLimit): void => {
-    const entry = byId.get(id) ?? { id, provider, windows: {} };
-    const previous = entry.windows[window];
-    if (!previous || limit.at > previous.at) entry.windows[window] = limit;
+    const entry: InstanceLimits = byId.get(id) ?? { id, provider, windows: {} };
+    let windows = entry.windows;
+    if (limit.group !== undefined) {
+      entry.groups ??= [];
+      let group = entry.groups.find((g) => g.name === limit.group);
+      if (!group) {
+        group = { name: limit.group, windows: {} };
+        entry.groups.push(group);
+      }
+      windows = group.windows;
+    }
+    const previous = windows[window];
+    if (!previous || limit.at > previous.at) windows[window] = limit;
     byId.set(id, entry);
   };
   const structured = model.limits !== undefined;
@@ -106,9 +136,12 @@ export function selectInstanceLimits(
 
 /** The highest used share across an instance's windows; -1 when none reported a number. */
 export function tightness(entry: InstanceLimits): number {
+  return windowsTightness(allLimits(entry));
+}
+
+function windowsTightness(limits: readonly RateLimit[]): number {
   let worst = -1;
-  for (const limit of Object.values(entry.windows)) {
-    if (!limit) continue;
+  for (const limit of limits) {
     if (limit.status === "limited") return 101;
     worst = Math.max(worst, usedPct(limit) ?? -1);
   }
@@ -124,10 +157,26 @@ export function shortInstanceLabel(providers: readonly ProviderStatusDto[], id: 
 
 const ORDER: LimitWindow[] = ["5h", "wk", "other"];
 
-/** `5h 62% · wk 18%`: used share per window, in a fixed order. */
+/**
+ * `5h 62% · wk 18%`: used share per window, in a fixed order. An instance with grouped windows
+ * shows only its tightest group's, to stay short.
+ */
 export function windowsText(entry: InstanceLimits): string {
+  let tightest: LimitGroup | undefined;
+  let score = -1;
+  for (const group of entry.groups ?? []) {
+    const s = windowsTightness(Object.values(group.windows).filter((l): l is RateLimit => l !== undefined));
+    if (s > score) {
+      tightest = group;
+      score = s;
+    }
+  }
+  return [setText(entry.windows), tightest ? setText(tightest.windows) : ""].filter((t) => t !== "").join(" · ");
+}
+
+function setText(windows: LimitWindows): string {
   return ORDER.flatMap((window) => {
-    const limit = entry.windows[window];
+    const limit = windows[window];
     if (!limit) return [];
     if (limit.status === "limited") return [`${WINDOW_LABELS[window]} limited`];
     const used = usedPct(limit);

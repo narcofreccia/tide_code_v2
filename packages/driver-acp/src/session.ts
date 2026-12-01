@@ -1,4 +1,4 @@
-import type { ApprovalDecision, DriverEnv, HarnessTurnHandle, NormalizedEvent, OpenSessionOptions, ProviderSession, ReconfigureResult, SessionSettings, SlashCommandInfo, SteerTarget, TurnInput, TurnUsage } from "@tide/contracts";
+import type { ApprovalDecision, DriverEnv, RateLimit, HarnessTurnHandle, NormalizedEvent, OpenSessionOptions, ProviderSession, ReconfigureResult, SessionSettings, SlashCommandInfo, SteerTarget, TurnInput, TurnUsage } from "@tide/contracts";
 import { elicitationForm } from "@tide/contracts";
 import type { TranscriptUsageReader } from "./antigravity-usage.ts";
 import { AsyncQueue, deferred, type Deferred } from "./async-queue.ts";
@@ -17,6 +17,7 @@ import {
   type AcpQuirks,
   type AcpPermissionRequest,
   type AcpPromptUsage,
+  type AcpQuotaSignals,
   type AcpSessionUpdate,
   type AcpStopReason,
   type ChildLike,
@@ -97,6 +98,9 @@ export interface SessionContext {
   onContextUsage?: () => void;
   /** fallback per-turn token usage reader when the agent omits `PromptResponse.usage` */
   transcriptUsage?: TranscriptUsageReader;
+  /** the flavor's quota signals (Antigravity); absent = a quota notice is plain assistant text */
+  quota?: AcpQuotaSignals;
+  now?: () => number;
 }
 
 export class AcpSession implements ProviderSession {
@@ -135,6 +139,8 @@ export class AcpSession implements ProviderSession {
   #inflightPrompts = 0;
   #interrupted = false;
   #closed = false;
+  /** the agent said this turn ran out of quota (Antigravity's notice): it settles as an error */
+  #quotaHit: RateLimit | undefined;
 
   constructor(child: ChildLike, options: OpenSessionOptions, ctx: SessionContext) {
     this.#ctx = ctx;
@@ -164,6 +170,10 @@ export class AcpSession implements ProviderSession {
 
   get #quirks(): AcpQuirks | undefined {
     return this.#ctx.config.quirks;
+  }
+
+  #now(): number {
+    return this.#ctx.now?.() ?? Date.now();
   }
 
   #log(message: string): void {
@@ -332,6 +342,10 @@ export class AcpSession implements ProviderSession {
     if (!update || typeof update.sessionUpdate !== "string") return;
     if (this.nativeSessionId !== undefined && sessionId !== undefined && sessionId !== this.nativeSessionId) return;
     if (update.sessionUpdate === "config_option_update") this.settings?.ingest({ configOptions: update["configOptions"] as never });
+    if (update.sessionUpdate === "agent_message_chunk" && this.#ctx.quota && this.#turnActive && !this.#normalizer.muted) {
+      const content = update["content"] as { type?: unknown; text?: unknown } | undefined;
+      if (content?.type === "text" && typeof content.text === "string") this.#quotaHit ??= this.#ctx.quota.notice(content.text, this.#now());
+    }
     for (const event of this.#normalizer.next(update)) {
       if (event.type === "usage" && event.contextUsage !== undefined) this.#ctx.onContextUsage?.();
       if (event.type === "commands") {
@@ -542,6 +556,9 @@ export class AcpSession implements ProviderSession {
     const events: NormalizedEvent[] = this.#turnUsage(result?.usage, fallbackUsage);
     if (this.#interrupted || stopReason === "cancelled") return [...events, { type: "settled", status: "interrupted" }];
     if (stopReason === "refusal") return [...events, { type: "settled", status: "error", error: `${this.#ctx.label} refused to continue` }];
+    // the notice stays as the assistant's text; the turn failing is what files the thread as limited
+    const quota = this.#quotaHit;
+    if (quota !== undefined) return [...events, { type: "usage", rateLimit: quota }, { type: "settled", status: "error", error: quota.note ?? `${this.#ctx.label} quota reached` }];
     if (stopReason === "max_tokens" || stopReason === "max_turn_requests") {
       events.push({ type: "activity", activity: { kind: "info", text: `Stopped: ${stopReason.replaceAll("_", " ")}` } });
     }
@@ -562,6 +579,7 @@ export class AcpSession implements ProviderSession {
     this.#turnActive = true;
     this.#inflightPrompts = 1;
     this.#interrupted = false;
+    this.#quotaHit = undefined;
     this.#normalizer.beginTurn();
     const mailbox = new AsyncQueue<NormalizedEvent>();
     this.#mailbox = mailbox;
@@ -635,6 +653,8 @@ export class AcpSession implements ProviderSession {
     }
     if (this.#inflightPrompts > 0) return false;
     const message = error instanceof Error ? error.message : String(error);
+    const quota = this.#interrupted ? undefined : this.#ctx.quota?.error(message, this.#now());
+    if (quota !== undefined) mailbox.push({ type: "usage", rateLimit: quota });
     mailbox.push({ type: "settled", status: this.#interrupted ? "interrupted" : "error", error: message });
     mailbox.close();
     return false;

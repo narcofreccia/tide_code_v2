@@ -1,0 +1,3 @@
+{"_header": {"synthetic": true, "note": "agy >= 1.5.9 fails session/prompt with a quota error instead of streaming the notice (hand-written)", "schema": "ACP v1"}}
+{"_dir": "c2a", "jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {"sessionId": "sess_1", "prompt": [{"type": "text", "text": "Refactor the parser"}]}}
+{"jsonrpc": "2.0", "id": 2, "error": {"code": -32603, "message": "⚠ You have exhausted your quota on this model. Resets in 45m."}}

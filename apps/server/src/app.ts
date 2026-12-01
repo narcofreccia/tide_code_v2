@@ -34,6 +34,7 @@ import { instanceIdOf, SessionDirectory, threadCwd } from "./provider/sessions.t
 import { Scheduler } from "./scheduling/scheduler.ts";
 import { startRelayClient, type RelayClient } from "./relay/client.ts";
 import { SettingsStore } from "./settings.ts";
+import { antigravityLimits } from "./provider/antigravityLimits.ts";
 import { PushService } from "./push/service.ts";
 import { PushReactor } from "./push/reactor.ts";
 import { startServer, type ServerDeps, type ServerHandle } from "./rpc/server.ts";
@@ -179,7 +180,8 @@ export async function createApp(options: AppOptions): Promise<App> {
     }
   }
   if (bootReported) reportBoot("Starting local services… 98%");
-  const registry = new DriverRegistry({ env: { dataDir: config.dataDir, log } });
+  // opt-in Antigravity limit windows (glassBox.antigravityLimits), read only when a status is asked for
+  const registry = new DriverRegistry({ env: { dataDir: config.dataDir, log }, extraLimits: antigravityLimits({ settings, providers: config.providers, dataDir: config.dataDir, log }) });
   if (options.registerDrivers) await options.registerDrivers(registry);
   else await registerBundledDrivers(registry, config.providers, log);
   // R8: user-added accounts and ACP agents (settings.providerInstances), re-synced on settings.set

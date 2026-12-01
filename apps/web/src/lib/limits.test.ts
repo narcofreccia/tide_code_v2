@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RateLimit } from "@tide/contracts";
-import { limitWindow, selectInstanceLimits, tightestInstance, windowsText } from "./limits.ts";
+import { limitWindow, selectInstanceLimits, tightestInstance, tightness, windowsText } from "./limits.ts";
 import { makeThread, modelWith } from "../testHarness.ts";
 
 const lim = (note: string, remainingPct: number | undefined, at = 1, status: RateLimit["status"] = "ok"): RateLimit => ({
@@ -97,5 +97,28 @@ describe("limits", () => {
     ];
     const limits = selectInstanceLimits(model, 20, providers);
     expect(limits[0]?.windows.wk).toMatchObject({ status: "limited", remainingPct: 0, at: 50 });
+  });
+
+  it("keeps grouped windows apart and reads the tightest group for the status bar", () => {
+    const g = (group: string, window: "session" | "weekly", remainingPct: number, at = 5): RateLimit => ({ status: "ok", remainingPct, window, group, at });
+    const providers = [
+      {
+        id: "antigravity",
+        kind: "antigravity" as const,
+        label: "Antigravity",
+        installed: true,
+        loggedIn: true,
+        models: [],
+        caps: { planMode: false, subagents: false, mcp: true, images: false, resume: true, contextUsage: false, openInTerminal: true },
+        rateLimits: [g("Gemini Models", "weekly", 100), g("Gemini Models", "session", 100), g("Claude and GPT models", "weekly", 66), g("Claude and GPT models", "session", 100)],
+      },
+    ];
+    const [entry] = selectInstanceLimits(modelWith({}), 1, providers);
+    expect(entry?.windows).toEqual({});
+    expect(entry?.groups?.map((x) => x.name)).toEqual(["Gemini Models", "Claude and GPT models"]);
+    expect(entry?.groups?.[1]?.windows.wk?.remainingPct).toBe(66);
+    expect(tightness(entry!)).toBe(34);
+    expect(windowsText(entry!)).toBe("5h 0% · wk 34%");
+    expect(tightestInstance(modelWith({}), providers)?.id).toBe("antigravity");
   });
 });

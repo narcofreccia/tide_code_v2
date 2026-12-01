@@ -344,7 +344,13 @@ opens the terminal, extra accounts and ACP agents) · Git (worktree default, mer
 remote push and sync, generated messages) · Decisions (the TypeSafe Jev layer and its fallback) ·
 Automations (scheduled and webhook tasks) · Teams · Appearance (theme, density, VS Code colour
 theme, fonts, rail grouping) · Keyboard (the `lib/shortcuts.ts` registry, rebinding) · Environments
-(this machine, pairing, other machines, relay) · Glass box (status-bar limits, harness logs).
+(this machine, pairing, other machines, relay) · Glass box (status-bar limits, harness logs,
+Antigravity limits). "Read Antigravity limits" is off by default; turning it on first shows a warning,
+because Tide reads the limit by running `agy -p /usage` outside ACP, which Google has asked outside
+tools not to do. When on, the Usage page's Limits card shows each Antigravity quota pool (for example
+Gemini Models, Claude and GPT models) with its own 5-hour and weekly rows, read only when Refresh is
+pressed. While it is off and Antigravity has no limit, the card offers a "Read Antigravity limits…" link
+to this setting.
 
 Server-backed sections (the per-environment ones, with a "Settings of <machine>" picker when several
 machines are connected, and Keyboard) wait for that machine's `settings.get`: until it answers the

@@ -22,6 +22,18 @@ describe("SettingsStore", () => {
     expect(again.set({ decisions: { apiKey: "" } }).decisions.hasKey).toBe(false);
     expect(again.decisionsApiKey()).toBeUndefined();
   });
+  it("antigravityLimits is off until set, merges field by field and survives a reload", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "tide-settings-")), "settings.json");
+    const store = new SettingsStore({ path });
+    expect(store.get().glassBox.antigravityLimits).toBeUndefined();
+    store.set({ glassBox: { antigravityLimits: true } });
+    store.set({ glassBox: { readHarnessLogs: false } });
+    expect(store.get().glassBox).toEqual({ limitsInStatusBar: true, readHarnessLogs: false, antigravityLimits: true });
+    expect(new SettingsStore({ path }).get().glassBox.antigravityLimits).toBe(true);
+    store.set({ glassBox: { antigravityLimits: false } });
+    expect(new SettingsStore({ path }).get().glassBox.antigravityLimits).toBe(false);
+  });
+
   it("round-trips continueAfterRestart", () => {
     const path = join(mkdtempSync(join(tmpdir(), "tide-settings-")), "settings.json");
     const store = new SettingsStore({ path });

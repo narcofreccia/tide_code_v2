@@ -102,6 +102,7 @@ export class AcpInstance implements ProviderInstance {
       env: this.#env,
       label: this.#label,
       ...(this.#flavor.kind === "antigravity" ? { transcriptUsage: new AntigravityTranscriptUsage(home) } : {}),
+      ...(this.#flavor.quota ? { quota: this.#flavor.quota } : {}),
       ...(this.#deps.timers ? { timers: this.#deps.timers } : {}),
       ...(this.#deps.initializeTimeoutMs !== undefined ? { initializeTimeoutMs: this.#deps.initializeTimeoutMs } : {}),
       onInitialized: (init) => {

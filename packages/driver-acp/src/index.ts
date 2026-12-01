@@ -18,11 +18,14 @@ export { acpCaps, belowMinVersion, installHint, probeStatus, sessionFacts } from
 export type { AgentFacts, ProbeOptions } from "./status.ts";
 export { agentEnv, nodeSpawn, toAcpMcpServers } from "./spawn.ts";
 export { ACP_PROFILES, ANTIGRAVITY_INSTALL_COMMAND, ANTIGRAVITY_PROFILE, ANTIGRAVITY_URL, profileForCommand, withProfileQuirks } from "./profiles.ts";
+export { antigravityLimitsLatch, parseUsage, readAntigravityLimits, resetAntigravityLimitsLatch, spawnRunner, USAGE_ARGS } from "./antigravity-limits.ts";
+export type { ReadAntigravityLimitsOptions, UsageRun, UsageRunner } from "./antigravity-limits.ts";
+export { antigravityQuotaError, antigravityQuotaNotice, parseResetsIn } from "./antigravity-quota.ts";
 export { ANTIGRAVITY_FLAVOR, antigravityDriver, createAntigravityInstance } from "./antigravity.ts";
 export type { AntigravityConfig } from "./antigravity.ts";
 export type { AcpProfile } from "./profiles.ts";
 export { ACP_ERROR, GENERIC_FLAVOR } from "./types.ts";
-export type { AcpConfig, AcpDeps, AcpFlavor, AcpQuirks, ChildLike, SpawnLike, TimerLike } from "./types.ts";
+export type { AcpConfig, AcpDeps, AcpFlavor, AcpQuirks, AcpQuotaSignals, ChildLike, SpawnLike, TimerLike } from "./types.ts";
 
 export function createAcpInstance(config: AcpConfig, env: DriverEnv, deps: Partial<AcpDeps> = {}, flavor?: AcpFlavor): ProviderInstance {
   return new AcpInstance(config, env, { ...deps, spawn: deps.spawn ?? nodeSpawn }, flavor);

@@ -24,6 +24,12 @@ export const RateLimit = Type.Object({
   window: Type.Optional(LimitWindow),
   /** R20: the window's length when the harness says (300 = 5 h, 10080 = 7 d) */
   windowMins: Type.Optional(Type.Number()),
+  /**
+   * The quota pool the window belongs to, when the harness keeps several (Antigravity: "Gemini
+   * Models", "Claude and GPT models", each with its own 5-hour and weekly window). Status-probe
+   * readings only; a grouped report never lands in `ReadModel.limits`.
+   */
+  group: Type.Optional(Type.String()),
   at: Type.Number(),
 });
 export type RateLimit = Static<typeof RateLimit>;

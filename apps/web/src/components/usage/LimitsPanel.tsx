@@ -1,10 +1,12 @@
 import { selectProviderRateLimits } from "@tide/client";
 import type { RateLimit } from "@tide/contracts";
-import { LIMIT_WINDOWS, WINDOW_LABELS, isStaleThreadRateLimit, selectInstanceLimits, usedPct, type InstanceLimits } from "../../lib/limits.ts";
+import { LIMIT_WINDOWS, WINDOW_LABELS, allLimits, isStaleThreadRateLimit, selectInstanceLimits, usedPct, type InstanceLimits, type LimitWindows } from "../../lib/limits.ts";
 import { relativeTime, relativeUntil } from "../../lib/relativeTime.ts";
 import { instanceLabel } from "../../lib/vocab.ts";
 import { useModel } from "../../state/model.ts";
 import { loadProviders, useProvidersSnapshot, useProvidersStore } from "../../state/providers.ts";
+import { useSelectedSettings } from "../../state/serverSettings.ts";
+import { useUi } from "../../state/ui.ts";
 import { LimitedSection } from "../mission/LimitedSection.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Pill } from "../ui/Pill.tsx";
@@ -59,6 +61,32 @@ function WindowLine({ window, limit }: { window: keyof typeof WINDOW_NAMES; limi
   );
 }
 
+function WindowLines({ windows }: { windows: LimitWindows }) {
+  return (
+    <ul className={styles.windows}>
+      {LIMIT_WINDOWS.map((w) => {
+        const limit = windows[w];
+        return limit ? <WindowLine key={w} window={w} limit={limit} /> : null;
+      })}
+    </ul>
+  );
+}
+
+/** Antigravity's limits come from a status probe the user runs with Refresh, not from turns. */
+function updatedTitle(entry: InstanceLimits, label: string, at: number): string {
+  const when = entry.provider === "antigravity" ? "updates when you press Refresh" : "updates when a turn runs in Tide";
+  return `Last rate-limit event received from ${label} at ${new Date(at).toLocaleString()} (${when})`;
+}
+
+/** Opens the glass-box settings, where reading Antigravity's limits is turned on (with its warning). */
+function ReadAgyLimitsLink() {
+  return (
+    <Button variant="link" className={styles.agyLink} onClick={() => useUi.getState().openSettings("glassBox")}>
+      Read Antigravity limits…
+    </Button>
+  );
+}
+
 /**
  * Every harness's last reported limit (the subscription is shared across threads, so the
  * newest report per window wins), then the threads parked on a limit. Rendered at the top of
@@ -77,6 +105,8 @@ export function LimitsPanel() {
     .map(([kind, limit]) => ({ id: kind, provider: kind as InstanceLimits["provider"], windows: { other: limit as RateLimit } }));
   const all = [...instances, ...extra];
   const quiet = providers.filter((p) => p.installed && p.loggedIn && !all.some((i) => i.id === (p.id || p.kind)));
+  const agyLimitsOn = useSelectedSettings((s) => s.settings.glassBox.antigravityLimits === true);
+  const offerAgy = !agyLimitsOn && quiet.some((p) => p.kind === "antigravity");
 
   return (
     <section className={styles.panel} aria-label="Limits">
@@ -88,6 +118,7 @@ export function LimitsPanel() {
               No limit reported yet: {quiet.map((p) => instanceLabel(providers, p.id || p.kind)).join(", ")}
             </span>
           ) : null}
+          {offerAgy && all.length > 0 ? <ReadAgyLimitsLink /> : null}
           {providers.length > 0 ? (
             <Button variant="quiet" disabled={refreshing} onClick={() => loadProviders(true)}>
               {refreshing ? "Refreshing…" : "Refresh"}
@@ -108,33 +139,30 @@ export function LimitsPanel() {
               ))}
             </ul>
           ) : null}
+          {offerAgy ? <ReadAgyLimitsLink /> : null}
         </div>
       ) : (
         <ul className={styles.limitGrid}>
           {all.map((entry) => {
-            const latestAt = Math.max(
-              0,
-              ...Object.values(entry.windows).map((w) => w?.at ?? 0),
-            );
+            const latestAt = Math.max(0, ...allLimits(entry).map((w) => w.at));
+            const label = instanceLabel(providers, entry.id);
             return (
               <li key={entry.id} className={styles.limitCard}>
                 <div className={styles.limitCardHead}>
-                  <span className={styles.instanceName}>{instanceLabel(providers, entry.id)}</span>
+                  <span className={styles.instanceName}>{label}</span>
                   {latestAt > 0 ? (
-                    <span
-                      className={styles.quietInline}
-                      title={`Last rate-limit event received from ${instanceLabel(providers, entry.id)} at ${new Date(latestAt).toLocaleString()} (updates when a turn runs in Tide)`}
-                    >
+                    <span className={styles.quietInline} title={updatedTitle(entry, label, latestAt)}>
                       updated {relativeTime(latestAt)}
                     </span>
                   ) : null}
                 </div>
-                <ul className={styles.windows}>
-                  {LIMIT_WINDOWS.map((w) => {
-                    const limit = entry.windows[w];
-                    return limit ? <WindowLine key={w} window={w} limit={limit} /> : null;
-                  })}
-                </ul>
+                {Object.keys(entry.windows).length > 0 ? <WindowLines windows={entry.windows} /> : null}
+                {(entry.groups ?? []).map((group) => (
+                  <section key={group.name} className={styles.limitGroup} aria-label={`${label} · ${group.name}`}>
+                    <h4 className={styles.limitGroupName}>{group.name}</h4>
+                    <WindowLines windows={group.windows} />
+                  </section>
+                ))}
               </li>
             );
           })}

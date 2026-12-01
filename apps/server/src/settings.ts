@@ -282,7 +282,7 @@ export class SettingsStore {
       ...(this.#state.environment !== undefined ? { environment: { ...this.#state.environment } } : {}),
       ...(this.#state.relay !== undefined ? { relay: { ...this.#state.relay } } : {}),
       keybindings: patch.keybindings !== undefined ? Object.fromEntries(Object.entries(patch.keybindings).filter(([, v]) => v !== "")) : { ...(this.#state.keybindings ?? {}) },
-      glassBox: { ...this.#state.glassBox, ...(patch.glassBox?.limitsInStatusBar !== undefined ? { limitsInStatusBar: patch.glassBox.limitsInStatusBar } : {}), ...(patch.glassBox?.readHarnessLogs !== undefined ? { readHarnessLogs: patch.glassBox.readHarnessLogs } : {}) },
+      glassBox: { ...this.#state.glassBox, ...(patch.glassBox?.limitsInStatusBar !== undefined ? { limitsInStatusBar: patch.glassBox.limitsInStatusBar } : {}), ...(patch.glassBox?.readHarnessLogs !== undefined ? { readHarnessLogs: patch.glassBox.readHarnessLogs } : {}), ...(patch.glassBox?.antigravityLimits !== undefined ? { antigravityLimits: patch.glassBox.antigravityLimits } : {}) },
       ...(this.#state.textModel !== undefined ? { textModel: this.#state.textModel } : {}),
       ...(this.#state.titleInstructions !== undefined ? { titleInstructions: this.#state.titleInstructions } : {}),
     };
@@ -362,6 +362,7 @@ export class SettingsStore {
       glassBox: {
         ...(typeof r.glassBox?.limitsInStatusBar === "boolean" ? { limitsInStatusBar: r.glassBox.limitsInStatusBar } : {}),
         ...(typeof r.glassBox?.readHarnessLogs === "boolean" ? { readHarnessLogs: r.glassBox.readHarnessLogs } : {}),
+        ...(typeof r.glassBox?.antigravityLimits === "boolean" ? { antigravityLimits: r.glassBox.antigravityLimits } : {}),
       },
     };
   }

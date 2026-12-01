@@ -711,8 +711,31 @@ Known limits: an upstream API error arrives as an assistant message followed by 
 the turn shows as completed with the error as its last message; no rewind, fork or compaction
 over ACP; a question that reuses the standard permission
 kinds shows as an approval card; no "Open in terminal" (`agy --conversation <id>` exists, but
-whether it takes the ACP session id is unchecked); no limit windows (T3 reads limits from a Google-internal
-endpoint with the OAuth refresh token, which Tide does not do), so the share-of-window quota does not cover it. Token usage and API-list cost estimates come from `~/.gemini/antigravity-cli/brain/<sessionId>/.system_generated/logs/transcript.jsonl` (`PLANNER_RESPONSE` rows: live per-turn deltas via `AntigravityTranscriptUsage` in `driver-acp` when ACP omits `PromptResponse.usage`, plus external log ingestion via `usage/ingest/antigravity.ts`, priced via `usage/pricing.ts`).
+whether it takes the ACP session id is unchecked). Token usage and API-list cost estimates come from `~/.gemini/antigravity-cli/brain/<sessionId>/.system_generated/logs/transcript.jsonl` (`PLANNER_RESPONSE` rows: live per-turn deltas via `AntigravityTranscriptUsage` in `driver-acp` when ACP omits `PromptResponse.usage`, plus external log ingestion via `usage/ingest/antigravity.ts`, priced via `usage/pricing.ts`).
+
+Quota. When agy runs out of quota mid-turn it streams one short line as assistant text
+("⚠ Individual quota reached. … Resets in 2h30m0s.", or "⚠ You have exhausted your quota|capacity
+on this model") and ends with `end_turn`. The Antigravity flavor (`antigravity-quota.ts`) matches
+only those leads in a single chunk. The turn then reports a `limited` rate limit (no window: agy
+does not say which; `resetsAt` from "Resets in") and settles as an error, so the thread lands in
+the Limited list like Claude and Codex. The notice stays visible as the assistant text. agy ≥ 1.5.9
+can fail `session/prompt` with a quota error instead; that is treated the same way. The generic
+ACP driver does not do this.
+
+Limit windows are opt-in, behind `glassBox.antigravityLimits` (off by default). When on, the
+provider status runs `agy -p /usage --output-format json --print-timeout 20s` in
+`<dataDir>/agy-usage-probe` (`antigravity-limits.ts`, wired by `provider/antigravityLimits.ts`).
+It answers without a model turn: groups ("Gemini Models", "Claude and GPT models"), each with a
+5-hour and a weekly bucket. Each bucket becomes a `RateLimit` with `group` set; a grouped reading
+never becomes the instance gauge in `ReadModel.limits`. It is read only on a refresh status call
+(the Usage page's Refresh, or turning the setting on), at most once a minute; every other status
+call, boot included, shows the last reading. If the
+output is not the `/usage` shape, or shows a model turn ran (`num_turns > 0`, tokens spent,
+another command), the reader turns itself off until the server restarts, so an agy that treats
+`/usage` as a prompt cannot bill the user on every read. It is opt-in because it runs agy outside
+ACP, Google asked outside tools not to read usage, and Orca made the same reading opt-in on
+2026-12-01. T3 reads limits from a Google-internal endpoint with the OAuth refresh token; Tide
+does not.
 
 ## W1 linked repos — how each harness scopes a secondary directory
 
