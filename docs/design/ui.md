@@ -134,6 +134,14 @@ worktrees without Run having started it, one row each: command, a pill for who s
 Tide itself or a thread's harness shows a `Tide` pill and no Stop. **Stop all** shows while the stack
 or one of these servers is up and stops both; its tooltip gives the count of other servers.
 
+**Closing screen** (desktop): quitting asks for no confirmation. Under "Closing Tide…" the screen
+lists what Tide is stopping, one row each: name, ports, pid, where it came from (`Run stack ·
+<project>`, `terminal`, `started by an agent`) and a state, `stopping…`, `stopped` or `still
+running`. The heading reads "Stopping what Tide started", then "Stopped N processes" or "Stopped N of
+M; K still running". The list stays on screen at least 1.5 s after its first row. With nothing to
+stop the screen is unchanged. Shared daemons and servers started outside Tide are left running and
+are not listed.
+
 **Compare View** starts from the **Compare** tab in the New Thread dialog, which fans one prompt
 out to 2–4 worktree threads sharing a `compareGroupId`. The side-by-side view shows each
 contender's status, harness/model, cost, diff summary, and latest answer; **Pick winner** archives

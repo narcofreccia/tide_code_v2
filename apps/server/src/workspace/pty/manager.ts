@@ -280,6 +280,12 @@ export class PtyManager {
     return entry !== undefined && entry.alive ? entry.handle.pid : undefined;
   }
 
+  /** True while any terminal is alive (shutdown skips the port listing when none is). */
+  hasLive(): boolean {
+    for (const entry of this.#ptys.values()) if (entry.alive) return true;
+    return false;
+  }
+
   alive(ptyId: string): boolean {
     return this.#ptys.get(ptyId)?.alive === true;
   }

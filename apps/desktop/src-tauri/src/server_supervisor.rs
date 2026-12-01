@@ -22,6 +22,7 @@ use crate::launcher::{free_port, resolve_launcher, tide_home};
 use crate::process::{self, LogSink};
 use crate::shell_config::{self, Mode};
 use crate::splash_theme;
+use crate::stop_report;
 
 /// The splash page, embedded so it works identically in dev and in the bundle.
 pub const LOADING_HTML: &str = include_str!("../../loading.html");
@@ -92,6 +93,12 @@ struct Inner {
     status: Status,
     /// The web-app URL the webview was last pointed at; `None` while the splash is showing.
     navigated: Option<String>,
+    /// Bumped on every spawn: `[tide-stop]` lines from an older process are ignored.
+    generation: u64,
+    /// `[tide-stop]` entries of the current server process, merged by id (`stop_report`).
+    stop_entries: Vec<serde_json::Value>,
+    /// When the first of those arrived.
+    stop_first_at: Option<Instant>,
 }
 
 impl Inner {
@@ -169,7 +176,17 @@ impl Supervisor {
         }
     }
 
-    /// Idempotent: stops the restart loop, then SIGTERM -> 5 s -> SIGKILL on the group.
+    /// What the current server process reported stopping, for the splash page to catch up.
+    pub fn stop_entries(&self) -> Vec<serde_json::Value> {
+        self.inner.lock().map(|i| i.stop_entries.clone()).unwrap_or_default()
+    }
+
+    /// When the current server process sent its first `[tide-stop]` line, if it sent any.
+    pub fn first_stop_at(&self) -> Option<Instant> {
+        self.inner.lock().ok()?.stop_first_at
+    }
+
+    /// Idempotent: stops the restart loop, then SIGTERM -> 8 s -> SIGKILL on the group.
     pub fn shutdown(&self) {
         let child = {
             let Ok(mut i) = self.inner.lock() else { return };
@@ -421,12 +438,26 @@ fn boot(app: &AppHandle, inner: &Shared, port: &mut Option<u16>) -> Result<Insta
 
     let booting = Arc::new(AtomicBool::new(true));
     let saw_progress = Arc::new(AtomicBool::new(false));
+    // A new process starts with an empty stop list; lines still draining from the old one
+    // carry the old generation and are ignored.
+    let generation = {
+        let mut i = inner.lock().map_err(|_| "supervisor poisoned")?;
+        i.generation += 1;
+        i.stop_entries.clear();
+        i.stop_first_at = None;
+        i.generation
+    };
     let boot_hook: process::LineHook = {
         let app = app.clone();
         let inner = Arc::clone(inner);
         let booting = Arc::clone(&booting);
         let saw_progress = Arc::clone(&saw_progress);
         Arc::new(move |line: &str| {
+            // any time in the server's life, not only while booting
+            if let Some(entry) = stop_report::parse_line(line) {
+                record_stop(&app, &inner, generation, entry);
+                return;
+            }
             if !booting.load(Ordering::Relaxed) {
                 return;
             }
@@ -470,6 +501,22 @@ fn boot(app: &AppHandle, inner: &Shared, port: &mut Option<u16>) -> Result<Insta
     booting.store(false, Ordering::Relaxed);
     take_and_stop(inner);
     Err(format!("{} did not answer /health within {}s", launcher.describe(), HEALTH_TIMEOUT.as_secs()))
+}
+
+/// Merges one `[tide-stop]` entry into the list and pushes the whole list to the splash.
+fn record_stop(app: &AppHandle, inner: &Shared, generation: u64, entry: serde_json::Value) {
+    let script = {
+        let Ok(mut i) = inner.lock() else { return };
+        if i.generation != generation {
+            return;
+        }
+        i.stop_first_at.get_or_insert_with(Instant::now);
+        stop_report::merge(&mut i.stop_entries, entry);
+        stop_report::push_script(&i.stop_entries)
+    };
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.eval(script);
+    }
 }
 
 fn take_and_stop(inner: &Shared) {

@@ -7,7 +7,7 @@ import { within, type HostListener, type PortLister } from "../workspace/ports.t
 import type { PtyManager } from "../workspace/pty/index.ts";
 import { RpcException, type RpcRouter } from "./router.ts";
 
-interface PortDeps {
+export interface PortDeps {
   engine: Pick<Engine, "getModel">;
   ports: Pick<PortLister, "listeners" | "list" | "parents">;
   ptys: Pick<PtyManager, "pids">;
@@ -17,6 +17,8 @@ interface PortDeps {
   /** tests: default `process.pid` / `process.cwd()` */
   serverPid?: number;
   serverCwd?: string;
+  /** tests: default `fs.realpath` */
+  realpath?: (path: string) => Promise<string>;
 }
 
 /** How many of the server's nearest ancestors count as what launched it (`pnpm dev`, `tauri dev`, the desktop app). */
@@ -57,7 +59,7 @@ function classify({ serverPid, serverCwd, parents, ptyPids }: Lineage, pid: numb
 const socketKey = ({ port, pid }: HostListener) => `${port}:${pid}`;
 const contains = (root: string, cwd: string) => root === sep || within(cwd, root);
 
-async function projectPorts(deps: PortDeps, projectId: string, fresh = false): Promise<ProjectPort[]> {
+export async function projectPorts(deps: PortDeps, projectId: string, fresh = false): Promise<ProjectPort[]> {
   const model = deps.engine.getModel();
   const project = model.projects[projectId];
   if (project === undefined) throw new RpcException("not-found", `unknown project ${projectId}`);
@@ -66,7 +68,7 @@ async function projectPorts(deps: PortDeps, projectId: string, fresh = false): P
 
   const paths = new Map<string, Promise<string>>();
   const canonical = (path: string): Promise<string> => {
-    const pending = paths.get(path) ?? realpath(path).catch(() => resolve(path));
+    const pending = paths.get(path) ?? (deps.realpath ?? realpath)(path).catch(() => resolve(path));
     paths.set(path, pending);
     return pending;
   };

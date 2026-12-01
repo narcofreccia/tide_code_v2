@@ -49,6 +49,18 @@
       .status { display: grid; margin-top: 14px; min-height: 16px; font-size: 12px; line-height: 16px; color: var(--label); max-width: 70ch; padding: 0 24px; }
       .status > span { grid-area: 1 / 1; text-align: center; animation: appear 200ms ease-out both; }
       body[data-state="failed"] .status > span, body[data-state="in-use"] .status > span { color: var(--danger); white-space: pre-wrap; }
+      /* What the server stops while the app closes (`__tideStopping`). */
+      .stops { display: none; margin-top: 16px; width: min(460px, calc(100vw - 48px)); font-size: 12px; line-height: 16px; }
+      .stops.shown { display: block; }
+      .stops-head { margin: 0 0 6px; text-align: center; font-size: 12px; font-weight: 600; color: var(--text); }
+      .stops ul { list-style: none; margin: 0; padding: 4px 0; max-height: min(176px, 28vh); overflow-y: auto; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+      .stops li { display: flex; align-items: baseline; gap: 8px; min-height: 24px; padding: 4px 4px; box-sizing: border-box; }
+      .stops .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .stops .where, .stops .detail { color: var(--label); font-variant-numeric: tabular-nums; }
+      .stops .where, .stops .detail { margin-left: 6px; }
+      .stops .state { flex: none; color: var(--label); }
+      .stops .state.stopped { color: var(--text); }
+      .stops .state.survived { color: var(--danger); }
       .actions { display: flex; gap: 8px; margin-top: 20px; }
       button { display: none; font: inherit; font-size: 12px; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 6px; padding: 4px 14px; cursor: pointer; }
       button:hover { border-color: var(--accent); }
@@ -90,6 +102,10 @@
     </div>
     <div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="fill" id="fill"></div></div>
     <div class="status" id="status" aria-live="polite"><span>Starting the local server…</span></div>
+    <div class="stops" id="stops">
+      <p class="stops-head" id="stops-head" aria-live="polite"></p>
+      <ul id="stops-list"></ul>
+    </div>
     <div class="actions">
       <button id="retry" type="button">Retry</button>
       <button id="attach" type="button">Use that server</button>
@@ -137,10 +153,73 @@
         setProgress(floor + (s.cap - floor) * (1 - Math.exp(-(performance.now() - since) / s.tau)));
       }, 120);
 
+      // What the server stops on its way out: the shell pushes the whole list on every change
+      // (server_supervisor.rs, `[tide-stop]` lines). Text comes from process names: DOM nodes only.
+      var stopsBox = document.getElementById("stops");
+      var stopsHead = document.getElementById("stops-head");
+      var stopsList = document.getElementById("stops-list");
+      var stopsPushed = false, lastStops = [];
+      var STOP_STATES = { stopping: "stopping…", stopped: "stopped", survived: "still running" };
+      var NO_STOPS = { starting: 1, restarting: 1, connecting: 1, ready: 1 };
+      function el(tag, cls, text) {
+        var n = document.createElement(tag);
+        if (cls) n.className = cls;
+        if (text) n.textContent = text;
+        return n;
+      }
+      function clearStops() {
+        stopsList.replaceChildren();
+        stopsHead.textContent = "";
+        stopsBox.classList.remove("shown");
+      }
+      function stopsHeading(entries) {
+        var stopping = 0, survived = 0;
+        entries.forEach(function (e) {
+          if (e.state === "survived") survived++;
+          else if (e.state !== "stopped") stopping++;
+        });
+        if (stopping) return "Stopping what Tide started";
+        var n = entries.length;
+        if (!survived) return "Stopped " + n + (n === 1 ? " process" : " processes");
+        return "Stopped " + (n - survived) + " of " + n + "; " + survived + " still running";
+      }
+      function stopRow(e) {
+        var li = el("li");
+        var what = el("span", "what");
+        what.appendChild(el("span", "name", typeof e.name === "string" && e.name ? e.name : String(e.id)));
+        var where = [];
+        (Array.isArray(e.ports) ? e.ports : []).forEach(function (p) {
+          if (typeof p === "number") where.push(":" + p);
+        });
+        if (typeof e.pid === "number") where.push("pid " + e.pid);
+        if (where.length) what.appendChild(el("span", "where", where.join(" ")));
+        if (typeof e.detail === "string" && e.detail) what.appendChild(el("span", "detail", e.detail));
+        what.title = what.textContent;
+        li.appendChild(what);
+        var st = STOP_STATES[e.state] ? e.state : "stopping";
+        li.appendChild(el("span", "state " + st, STOP_STATES[st]));
+        return li;
+      }
+      window.__tideStopping = function (entries) {
+        stopsPushed = true;
+        renderStops(entries);
+      };
+      // Kept while the page's state hides the list: a push can beat the first status.
+      function renderStops(entries) {
+        entries = Array.isArray(entries) ? entries.filter(function (e) { return e && typeof e === "object"; }) : [];
+        lastStops = entries;
+        if (!entries.length || NO_STOPS[state]) { clearStops(); return; }
+        stopsList.replaceChildren.apply(stopsList, entries.map(stopRow));
+        var head = stopsHeading(entries);
+        if (stopsHead.textContent !== head) stopsHead.textContent = head;
+        stopsBox.classList.add("shown");
+      }
+
       var LABELS = { connecting: "Connecting…", starting: "Starting the local server…", restarting: "Restarting the local server…", ready: "Ready", closing: "Closing Tide…" };
       window.__tideStatus = function (next, message) {
         if (next !== state) { state = next; since = performance.now(); floor = progress; manualProgress = false; }
         document.body.dataset.state = next;
+        if (NO_STOPS[next]) { lastStops = []; clearStops(); } else if (lastStops.length) renderStops(lastStops);
         var pct = /(\d+)%/.exec(message || "");
         if (next === "closing" || (next === "updating" && !pct)) {
           manualProgress = true;
@@ -227,6 +306,10 @@
       // Anything pushed before this page finished loading is fetched from the shell.
       var initial = fetch("status").then(function (r) { return r.json(); }).then(function (s) {
         if (s && s.state) window.__tideStatus(s.state, s.message);
+      }).catch(function () {});
+      // Same for the stop list; a push that already arrived is at least as new, so it wins.
+      initial.then(function () { return fetch("stopping"); }).then(function (r) { return r.json(); }).then(function (list) {
+        if (!stopsPushed) renderStops(list);
       }).catch(function () {});
 
       // "Run the local server" from the web app's Settings (Windows/Linux): ask the shell once,

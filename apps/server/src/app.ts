@@ -42,6 +42,8 @@ import { ClientTokenStore } from "./rpc/clientTokens.ts";
 import { localHostFor } from "./rpc/remote.ts";
 import { loopbackTrust } from "./loopback.ts";
 import { createWorkspaceServices, type WorkspaceServices } from "./rpc/workspace.ts";
+import { stopOwnedProcesses } from "./run/shutdownStop.ts";
+import type { PortLister } from "./workspace/ports.ts";
 import { createImageBlobs, createMemoryImageBlobs } from "./workspace/imageBlobs.ts";
 import { join } from "node:path";
 import { CheckpointService } from "./vcs/checkpoints.ts";
@@ -81,6 +83,8 @@ export interface AppOptions {
   keepStoreOpen?: boolean;
   /** R17: tests keep mDNS off the real network */
   discovery?: ServerDeps["discovery"];
+  /** tests inject a lister over a fake probe (Preview ports, shutdown stop) */
+  ports?: PortLister;
   /** R23: false skips the background harness status read at boot (default on) */
   warmProviderStatus?: boolean;
   log?: (msg: string, data?: unknown) => void;
@@ -212,7 +216,7 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   // The vcs reactor subscribes first on purpose: it must mark a turn's before-checkpoint
   // gate while `turn.requested` is delivered, before the provider reactor queues the turn.
-  const workspace = createWorkspaceServices({ engine, log });
+  const workspace = createWorkspaceServices({ engine, log, ...(options.ports !== undefined ? { ports: options.ports } : {}) });
   const worktrees = new WorktreeManager({ tideHome: config.tideHome, log });
   const checkpoints = new CheckpointService({ log });
   const gh = options.gh ?? new Gh();
@@ -407,6 +411,19 @@ export async function createApp(options: AppOptions): Promise<App> {
     server,
     relay,
     async close() {
+      // 0. what Tide started (run stacks, listeners of its terminals and agents) is stopped while the
+      //    lineage is intact; the steps below go on meanwhile, the terminals close once it is done
+      const stopping = stopOwnedProcesses({
+        model: () => engine.getModel(),
+        ...(server !== undefined ? { supervisor: server.runStack } : {}),
+        ptys: workspace.ptys,
+        ports: workspace.ports,
+        // drivers from `registerDrivers` are test fakes: their sessions run no harness process, so a
+        // closing test never pays for an lsof
+        sessionsAlive: () => options.registerDrivers === undefined && sessions.size > 0,
+        log,
+      });
+
       // 1. no new turn can be picked up: the reactors stop listening and the socket goes away
       reactor.stop();
       experts.stop();
@@ -446,6 +463,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       //    store they write into is closed under them
       await withTimeout(Promise.all([reactor.drain(), vcs.drain(), quotas.drain(), triage.drain(), rollback.drain(), prWatch.drain(), scheduler.drain(), delegation.drain(), ...decisionSites.map((site) => site.drain())]), options.shutdownTimeoutMs ?? DEFAULT_SHUTDOWN_TIMEOUT_MS, log);
 
+      await stopping;
       workspace.close();
       await sessions.closeAll();
       // closing a session closes its background sub-agents as lost, which may finish a delegate:

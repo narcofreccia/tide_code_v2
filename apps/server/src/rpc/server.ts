@@ -50,6 +50,7 @@ import { PairingCodes, safeEqual } from "./pairing.ts";
 import { registerPortHandlers } from "./ports.ts";
 import { PreviewProxy } from "./previewProxy.ts";
 import { registerRunStackHandlers } from "./runStack.ts";
+import type { RunSupervisor } from "../run/supervisor.ts";
 import { RunCheckouts } from "../run/checkouts.ts";
 import { WorktreeManager } from "../vcs/worktrees.ts";
 import { registerVcsHandlers } from "./vcs.ts";
@@ -128,6 +129,8 @@ export interface ServerHandle {
   closeClient(clientId: string): number;
   /** R17: true while the mDNS responder advertises this server on the LAN */
   readonly discovery: { readonly advertising: boolean };
+  /** the run-stack supervisor; the app stops its services at shutdown (run/shutdownStop.ts) */
+  runStack: RunSupervisor;
   close(): Promise<void>;
 }
 
@@ -416,6 +419,7 @@ export async function startServer(deps: ServerDeps): Promise<ServerHandle> {
     pairing,
     clientTokens,
     closeClient,
+    runStack,
     discovery: {
       get advertising() {
         return responder?.enabled ?? false;

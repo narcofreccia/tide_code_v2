@@ -18,6 +18,8 @@ pub fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, req: Request<Vec<u8>>) -
     let sup = app.try_state::<Supervisor>();
     let (status, mime, body): (u16, &str, Vec<u8>) = match req.uri().path() {
         "/status" => (200, "application/json", sup.map(|s| s.status()).and_then(|s| serde_json::to_vec(&s).ok()).unwrap_or_default()),
+        // what the server reported stopping, for a page that loaded after those pushes
+        "/stopping" => (200, "application/json", serde_json::to_vec(&sup.map(|s| s.stop_entries()).unwrap_or_default()).unwrap_or_default()),
         "/retry" => outcome(sup.as_deref(), Ok(())),
         "/reopen" => {
             if let Some(s) = sup {

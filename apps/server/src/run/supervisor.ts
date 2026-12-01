@@ -70,6 +70,17 @@ const LAUNCHED = new Set<RunServiceStatus["state"]>(["starting", "ready", "runni
 
 type Worktree = RunWorktree;
 
+/** A service this server launched, still running in its terminal (`launched()`). */
+export interface LaunchedService {
+  projectId: string;
+  key: string;
+  ptyId: string;
+  name: string;
+  /** sorted */
+  ports: number[];
+  pid?: number;
+}
+
 const defaultExists = (path: string): Promise<boolean> => access(path).then(
   () => true,
   () => false,
@@ -252,8 +263,8 @@ export class RunSupervisor {
     return structuredClone(run.session);
   }
 
-  /** Stops one service, or the whole stack (which also drops the session). */
-  async stop(projectId: string, key?: string): Promise<void> {
+  /** Stops one service, or the whole stack (which also drops the session). `graceMs`: per escalation step (shutdown passes a shorter one). */
+  async stop(projectId: string, key?: string, options: { graceMs?: number } = {}): Promise<void> {
     const run = this.#runs.get(projectId);
     if (run === undefined) return;
     const keys = key !== undefined ? [key] : Object.keys(run.session.services);
@@ -261,7 +272,7 @@ export class RunSupervisor {
     if (key !== undefined) this.#refuseShared(run, key);
     // a shared daemon is not the stack's to stop: stop-all leaves it running
     const own = keys.filter((k) => run.session.services[k]?.shared !== true);
-    await this.#track(Promise.all(own.map((k) => this.#stopOne(projectId, run, k))));
+    await this.#track(Promise.all(own.map((k) => this.#stopOne(projectId, run, k, options.graceMs))));
     if (key === undefined && this.#runs.get(projectId) === run) this.#drop(projectId);
   }
 
@@ -320,6 +331,20 @@ export class RunSupervisor {
   /** Settles launches and stops already under way (not readiness timers or dependency waits). */
   async drain(): Promise<void> {
     while (this.#inflight.size > 0) await Promise.allSettled([...this.#inflight]);
+  }
+
+  /** Server shutdown (run/shutdownStop.ts): services this server launched whose terminal is alive; never a shared or adopted `external` one. */
+  launched(): LaunchedService[] {
+    const out: LaunchedService[] = [];
+    for (const [projectId, run] of this.#runs) {
+      for (const [key, svc] of run.svcs) {
+        const status = run.session.services[key];
+        if (svc.ptyId === undefined || !this.#deps.ptys.alive(svc.ptyId) || status === undefined || !LAUNCHED.has(status.state) || status.shared === true) continue;
+        const pid = status.pid ?? this.#deps.ptys.pidOf(svc.ptyId);
+        out.push({ projectId, key, ptyId: svc.ptyId, name: svc.row.name, ports: Object.values(status.ports).sort((a, b) => a - b), ...(pid !== undefined ? { pid } : {}) });
+      }
+    }
+    return out;
   }
 
   /** Server shutdown: cancels readiness tracking. The terminals die with the PtyManager. */
@@ -563,7 +588,7 @@ export class RunSupervisor {
     if (this.#current(projectId, run, svc, epoch) && status?.state === "failed" && status.reason === reason) this.#patch(projectId, run, svc.row.key, { state: "failed", reason: DEPS_MISSING });
   }
 
-  async #stopOne(projectId: string, run: ProjectRun, key: string): Promise<void> {
+  async #stopOne(projectId: string, run: ProjectRun, key: string, graceMs = this.#t.graceMs): Promise<void> {
     const svc = run.svcs.get(key);
     const status = run.session.services[key];
     if (svc !== undefined) {
@@ -571,26 +596,26 @@ export class RunSupervisor {
       svc.stopping = true;
       this.#notify();
       if (svc.ptyId !== undefined && this.#deps.ptys.alive(svc.ptyId)) {
-        await this.#deps.ptys.stop(svc.ptyId, { graceMs: this.#t.graceMs });
+        await this.#deps.ptys.stop(svc.ptyId, { graceMs });
         return;
       }
       if (status !== undefined && status.state !== "exited" && status.state !== "failed") this.#patch(projectId, run, key, { state: "exited", reason: "stopped" });
       return;
     }
     if (status?.state === "external" && status.shared !== true && status.pid !== undefined) {
-      await this.#stopExternal(status.pid);
+      await this.#stopExternal(status.pid, graceMs);
       this.#patch(projectId, run, key, { state: "exited", reason: "stopped" });
     }
   }
 
-  async #stopExternal(pid: number): Promise<void> {
+  async #stopExternal(pid: number, graceMs: number): Promise<void> {
     const kill = this.#deps.killPid ?? ((p: number, s: TreeSignal) => killProcessTree(p, s));
     const alive = this.#deps.pidAlive ?? defaultPidAlive;
     const steps: TreeSignal[] = ["SIGINT", "SIGTERM", "SIGKILL"];
     for (const signal of steps) {
       if (!alive(pid)) return;
       await kill(pid, signal).catch((err: unknown) => this.#log(`[run] ${signal} ${pid} failed`, err));
-      if (signal !== "SIGKILL" && alive(pid)) await this.#sleep(this.#t.graceMs);
+      if (signal !== "SIGKILL" && alive(pid)) await this.#sleep(graceMs);
     }
   }
 

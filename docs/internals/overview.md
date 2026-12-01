@@ -300,7 +300,11 @@ over Tailscale/SSH; the server never splits.
 `apps/desktop` is a thin Tauri v2 shell (~500 LOC Rust): free port, spawn the sidecar with
 `TIDE_HOME` and `TIDE_PARENT_PID`, poll `/health`, navigate the WebView, restart with backoff,
 kill on exit. A shell that dies without that stop (SIGKILL, crash, a `cargo tauri dev` rebuild)
-runs no cleanup, so the server watches `TIDE_PARENT_PID` and exits on its own. A sidecar that
+runs no cleanup, so the server watches `TIDE_PARENT_PID` and exits on its own. On quit the shell
+sends `SIGTERM` to the server's process group and force-kills it after 8 s; in that window the
+server stops the run-stack services and dev servers Tide started and reports each on stderr as
+`[tide-stop] {json}` (`run.md`, "Stopping on server shutdown"). The shell keeps the latest line per
+`id` (`stop_report.rs`) and pushes the list to the closing screen in `loading.html`. A sidecar that
 exits with 75 found another server on the same `TIDE_HOME` (`server.lock`, see `remote.md`); the
 shell shows who holds it on the splash and waits for Retry instead of restarting. The
 sidecar is `apps/server` compiled with bun (`scripts/build-server-sidecar.sh`); under Bun the

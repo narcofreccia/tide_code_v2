@@ -202,6 +202,42 @@ last `error` line, else the last line. For example: exited with code 101 — res
 reasons stay: `port-taken` (the bind error seen while starting) and the dependencies-missing hint for
 a fast fail; a readiness `timeout` is replaced by the exit reason when the process later dies.
 
+## Stopping on server shutdown
+
+When the server shuts down (the desktop app quits, `SIGINT`/`SIGTERM`, the parent process is gone),
+`app.close()` starts `stopOwnedProcesses` (`run/shutdownStop.ts`) as its first step. It runs
+alongside the other close steps, and the terminals close only after it has finished. Before this,
+shutdown sent each terminal one hangup and checked nothing.
+
+What it stops:
+
+- every run-stack service this server launched whose terminal is alive (`RunSupervisor.launched()`),
+  through `RunSupervisor.stop`: `SIGINT`, `SIGTERM`, `SIGKILL` on the process tree, 1 s per step
+  (`SHUTDOWN_GRACE_MS`; the Stop button waits 3 s);
+- listeners in any project's repos and worktrees that a Tide terminal or an agent started (`origin`
+  `terminal` or `agent`, the attribution of Live Project Ports below), with the same steps on the
+  listener's tree.
+
+It never signals a shared daemon, an adopted `external` service, a `protected` process (the server,
+a harness) or a listener started outside Tide.
+
+Timing: the services are signalled at once. Listing the other listeners gets 2 s at most (half the
+cap) and is skipped, with no `lsof`, when no terminal and no provider session is alive. The whole
+stop is capped at 4 s (`SHUTDOWN_CAP_MS`); what is unfinished then gets one last `SIGKILL` on its
+tree and one liveness check (about 300 ms). The desktop shell force-kills the server 8 s after
+asking it to stop.
+
+Each target is reported on stderr, one JSON object per line after the prefix:
+
+```
+[tide-stop] {"id":"run:<projectId>:<serviceKey>","name":"api","detail":"Run stack · NDR","ports":[8000],"pid":4242,"state":"stopping"}
+```
+
+`id` is `run:<projectId>:<serviceKey>` or `pid:<pid>`; `state` is `stopping` when the stop starts,
+then exactly one of `stopped` or `survived`. Nothing is printed when there is nothing to stop. The
+desktop shell shows these lines on its closing screen (`docs/design/ui.md`); under `tide-server` in
+a terminal they are log lines.
+
 ## Limits
 
 - Tauri dev ports are fixed in `tauri.conf.json` (`devUrl`); they cannot move. Two fixed services
@@ -209,8 +245,9 @@ a fast fail; a readiness `timeout` is replaced by the exit reason when the proce
 - `${host}` is this machine's LAN IP at plan time (used for phones and simulators); it is not stored.
 - A linked repo whose path is missing on this machine loads with `error` and is greyed out.
 - Port readiness polls `lsof` about once a second per starting service, only during the start window.
-- The session is ephemeral: processes and `RunSession` are lost with the server. Listeners that were
-  started elsewhere show as `external`.
+- The session is ephemeral: `RunSession` is lost with the server, and a clean shutdown stops the
+  services it launched (above). After a crash or a force-kill they keep running and show as
+  `external` on the next start, like listeners started elsewhere.
 - **Shared daemons.** A service whose command is a machine-wide daemon (`run/sharedDaemons.ts`:
   `redis-server`, `valkey-server`, `postgres`, `mysqld`, `mariadbd`, `mongod`, `memcached`,
   `nats-server`) uses the instance that already listens on its preferred port, wherever that

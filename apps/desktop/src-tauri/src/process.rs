@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 
 const LOG_MAX: u64 = 5 * 1024 * 1024;
 const LOG_KEEP: u32 = 2;
-const STOP_GRACE: Duration = Duration::from_secs(5);
+/// The server's own shutdown stops the dev servers it started (about 4 s at most) first.
+const STOP_GRACE: Duration = Duration::from_secs(8);
 const LINE_HOOK_MAX: usize = 4096;
 
 pub type LineHook = Arc<dyn Fn(&str) + Send + Sync>;
@@ -103,7 +104,7 @@ fn pump(mut reader: impl Read + Send + 'static, sink: SharedSink, echo: bool, on
 
 /// Spawns the server in its own process group with output going to the log (and the
 /// console when `echo`). When `on_line` is set, each complete stderr line is also passed
-/// to it (used during startup to forward `[tide-boot]` progress to the splash screen).
+/// to it (`[tide-boot]` startup progress and `[tide-stop]` shutdown reports for the splash).
 pub fn spawn(
     cmd: &mut Command,
     sink: &SharedSink,
@@ -133,7 +134,7 @@ pub fn spawn(
     Ok(child)
 }
 
-/// SIGTERM the group, wait up to 5 s, then SIGKILL it. Windows has no graceful signal for a
+/// SIGTERM the group, wait up to 8 s (`STOP_GRACE`), then SIGKILL it. Windows has no graceful signal for a
 /// console-less child, so `taskkill /T /F` ends the whole tree immediately (known gap).
 pub fn stop(child: &mut Child) {
     #[cfg(unix)]
@@ -174,13 +175,13 @@ mod signals {
 
     static CHILD_PID: AtomicU32 = AtomicU32::new(0);
 
-    /// Async-signal-safe: TERM the child's group, give it 5 s, KILL it, leave.
+    /// Async-signal-safe: TERM the child's group, give it 8 s (`STOP_GRACE`), KILL it, leave.
     extern "C" fn on_signal(sig: i32) {
         let pid = CHILD_PID.load(Ordering::SeqCst) as libc::pid_t;
         if pid != 0 {
             unsafe {
                 libc::killpg(pid, libc::SIGTERM);
-                for _ in 0..50 {
+                for _ in 0..80 {
                     let mut status = 0;
                     if libc::waitpid(pid, &mut status, libc::WNOHANG) != 0 {
                         break;
