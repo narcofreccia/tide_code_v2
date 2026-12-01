@@ -674,6 +674,8 @@ export const ChildActivity = Type.Object({
   description: Type.Optional(Type.String()),
   status: Type.Union([Type.Literal("running"), Type.Literal("done"), Type.Literal("error")]),
   childThreadId: Type.Optional(Type.String()),
+  /** what runs in the background: a sub-agent (absent) or a shell command the harness backgrounded */
+  work: Type.Optional(Type.Union([Type.Literal("agent"), Type.Literal("shell")])),
   summary: Type.Optional(Type.String()),
   /** the sub-agent's final result text (markdown), capped by the driver at 8 KB with a trailing "…" */
   report: Type.Optional(Type.String()),

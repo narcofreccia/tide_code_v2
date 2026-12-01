@@ -85,7 +85,7 @@ function AgentStrip({ threadId, fixedNow }: { threadId: string; fixedNow: number
         <button type="button" className={styles.summary} aria-expanded={!folded} onClick={() => setExpanded((v) => !v)}>
           <Chevron open={!folded} />
           <span className={styles.dot} aria-hidden="true" />
-          <span className={styles.summaryText}>{backgroundAgentsText(agents.length)}</span>
+          <span className={styles.summaryText}>{backgroundAgentsText(agents.length, agents.filter((a) => a.shell === true).length)}</span>
           <span className={styles.last}>{lastText(newest)}</span>
         </button>
       ) : null}

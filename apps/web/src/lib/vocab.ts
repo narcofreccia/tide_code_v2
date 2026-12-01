@@ -158,14 +158,24 @@ export function threadStateKey(thread: Thread, now: number = Date.now(), backgro
   return thread.status;
 }
 
-/** `1 agent in background`, `3 agents in background` */
-export function backgroundAgentsText(count: number): string {
-  return `${count} ${count === 1 ? "agent" : "agents"} in background`;
+const n = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
+/** `2 agents`, `1 shell command`, `1 agent, 2 shell commands`: `count` is the total, `shells` the part that is shell commands. */
+function backgroundWork(count: number, shells: number, agent: [string, string]): string {
+  const agents = count - shells;
+  if (shells <= 0) return n(count, ...agent);
+  if (agents <= 0) return n(shells, "shell command", "shell commands");
+  return `${n(agents, ...agent)}, ${n(shells, "shell command", "shell commands")}`;
+}
+
+/** `1 agent in background`, `3 agents in background`, `2 shell commands in background` */
+export function backgroundAgentsText(count: number, shells = 0): string {
+  return `${backgroundWork(count, shells, ["agent", "agents"])} in background`;
 }
 
 /** `1 sub-agent working in the background` — the rail's tooltip. */
-export function backgroundAgentsTip(count: number): string {
-  return `${count} ${count === 1 ? "sub-agent" : "sub-agents"} working in the background`;
+export function backgroundAgentsTip(count: number, shells = 0): string {
+  return `${backgroundWork(count, shells, ["sub-agent", "sub-agents"])} working in the background`;
 }
 
 /**
@@ -186,9 +196,9 @@ export function threadLimitedText(thread: Thread, now: number = Date.now(), mode
 }
 
 /** `Idle`, `Running`, `Needs you`, `Waiting for limit reset · in 2h`, … */
-export function threadStateLabel(thread: Thread, now: number = Date.now(), background = 0, model?: Pick<ReadModel, "limits">): string {
+export function threadStateLabel(thread: Thread, now: number = Date.now(), background = 0, model?: Pick<ReadModel, "limits">, shells = 0): string {
   const key = threadStateKey(thread, now, background);
-  if (key === "background") return `Working · ${backgroundAgentsText(background)}`;
+  if (key === "background") return `Working · ${backgroundAgentsText(background, shells)}`;
   if (key === "limited") return threadLimitedText(thread, now, model) ?? THREAD_STATE_WORDS.limited;
   if (key === "snoozed" && thread.snoozedUntil !== undefined) {
     return `Snoozed · until ${new Date(thread.snoozedUntil).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;

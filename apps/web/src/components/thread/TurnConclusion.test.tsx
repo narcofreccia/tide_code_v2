@@ -24,6 +24,14 @@ describe("turnConclusion", () => {
     expect(text).toBe("ended · 2 tool calls · 2 sub-agents finished (1 failed)");
   });
 
+  it("counts backgrounded shell commands apart from sub-agents", () => {
+    const shell = (key: string, status: "running" | "done"): Activity => ({ ...child(key, status), work: "shell" }) as Activity;
+    expect(turnConclusion([shell("b1", "running"), shell("b2", "running")])).toBe("ended · 2 background commands with no result yet · the thread continues when they report");
+    expect(turnConclusion([child("x", "running"), shell("b1", "done")])).toBe(
+      "ended · 1 background command finished · 1 sub-agent with no result yet · the thread continues when they report",
+    );
+  });
+
   it("states sub-agents that never reported back instead of calling them finished", () => {
     expect(turnConclusion([tool("s", { toolName: "SendMessage" } as Partial<Activity>), child("x", "running"), child("y", "running")])).toBe(
       "ended · 1 tool call · 2 sub-agents with no result yet · the thread continues when they report",

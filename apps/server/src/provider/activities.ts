@@ -92,6 +92,7 @@ export function mergeActivity(previous: Activity | undefined, activity: DriverAc
         status: activity.status,
         ...opt("description", activity.description ?? prev?.description),
         ...opt("childThreadId", activity.childThreadId ?? prev?.childThreadId),
+        ...opt("work", activity.work ?? prev?.work),
         ...opt("summary", activity.summary ?? prev?.summary),
         ...opt("report", activity.report ?? prev?.report),
       };

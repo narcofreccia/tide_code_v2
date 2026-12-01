@@ -18,6 +18,8 @@ function currentStep(steps: { text: string; status: string }[] | undefined): str
 interface BackgroundRow {
   thread: Thread;
   agents: number;
+  /** how many of `agents` are shell commands */
+  shells: number;
   /** when the oldest background agent started */
   since: number;
 }
@@ -30,7 +32,7 @@ export function backgroundRows(model: ReadModel, projectId: string | undefined, 
     if (projectId !== undefined && thread.projectId !== projectId) continue;
     const agents = selectBackgroundAgentsCore(model, thread.id);
     if (agents.length === 0) continue;
-    out.push({ thread, agents: agents.length, since: Math.min(...agents.map((a) => a.startedAt)) });
+    out.push({ thread, agents: agents.length, shells: agents.filter((a) => a.shell === true).length, since: Math.min(...agents.map((a) => a.startedAt)) });
   }
   return out.sort((a, b) => a.since - b.since || a.thread.id.localeCompare(b.thread.id));
 }
@@ -83,7 +85,7 @@ export function NowStrip({ projectId }: { projectId?: string }) {
             </li>
           );
         })}
-        {background.map(({ thread, agents, since }) => (
+        {background.map(({ thread, agents, shells, since }) => (
           <li key={thread.id} className={styles.nowRow}>
             <button type="button" className={styles.rowButton} onClick={() => selectThread(thread.id)}>
               <ThreadGlyph thread={thread} />
@@ -92,7 +94,7 @@ export function NowStrip({ projectId }: { projectId?: string }) {
                 {model.projects[thread.projectId]?.title ?? "—"} · {threadHarnessLabel(providers, thread)}
               </span>
             </button>
-            <span className={styles.step}>{backgroundAgentsText(agents)}</span>
+            <span className={styles.step}>{backgroundAgentsText(agents, shells)}</span>
             <span className={styles.elapsed} aria-label={`elapsed ${formatElapsed(now - since)}`}>
               {formatElapsed(now - since)}
             </span>

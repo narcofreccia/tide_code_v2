@@ -1,5 +1,5 @@
 import type { Activity, AttentionKind, Message, ReadModel, Thread, TimelineEntry, Turn } from "@tide/contracts";
-import { clipTarget as clip, countBackgroundAgents, displayToolName, shortTarget } from "@tide/client";
+import { clipTarget as clip, countBackgroundAgents, countBackgroundShells, displayToolName, shortTarget } from "@tide/client";
 import { COMPACTING_LABEL, compactionOf, isCompactPrompt } from "./compaction.ts";
 import { backgroundAgentsText, threadLimitedText } from "./vocab.ts";
 
@@ -141,7 +141,7 @@ export function liveLabelFor(model: ReadModel, thread: Thread, now: number = Dat
   if (thread.status !== "idle" && hasQueuedTurn(model, thread.id)) return { text: "Queued", kind: "queued" };
   // the turn settled, but sub-agents it launched still work: not idle, not stale
   const background = countBackgroundAgents(model, thread.id);
-  if (background > 0) return { text: backgroundAgentsText(background), kind: "background" };
+  if (background > 0) return { text: backgroundAgentsText(background, countBackgroundShells(model, thread.id)), kind: "background" };
   return undefined;
 }
 

@@ -303,7 +303,8 @@ export class ClaudeNormalizer {
         backgrounded: message.is_backgrounded === true || (known?.backgrounded ?? false),
         summarised: known?.summarised ?? false,
       });
-      return [{ type: "activity", activity: { kind: "child", childKey, taskId, name, status: "running", ...(description ? { description } : {}) } }];
+      const work = message.task_type === "local_bash" ? { work: "shell" as const } : {};
+      return [{ type: "activity", activity: { kind: "child", childKey, taskId, name, status: "running", ...work, ...(description ? { description } : {}) } }];
     }
 
     const tracked = this.#tasks.get(taskId);

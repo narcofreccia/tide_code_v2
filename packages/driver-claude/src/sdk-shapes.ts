@@ -77,6 +77,8 @@ export interface SystemOtherMessage {
   task_id?: string;
   description?: string;
   subagent_type?: string;
+  /** task_started: local_agent | local_bash | local_workflow | mcp_task | … */
+  task_type?: string;
   summary?: string;
   last_tool_name?: string;
   /** housekeeping tasks the CLI itself hides from the transcript */

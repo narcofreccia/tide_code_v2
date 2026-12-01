@@ -72,6 +72,7 @@ export const ChildGroup = memo(function ChildGroup({ child, activities }: { chil
   const tone = state === "error" ? styles.error : state === "running" ? styles.running : state === "done" ? styles.ok : "";
   const report = child.report?.trim() ? child.report : undefined;
   const summary = child.summary ?? (state === "open" ? OPEN_NOTE : undefined);
+  const label = child.work === "shell" ? "shell" : "subagent";
   const expandable = report !== undefined || nodes.length > 0;
   // "show in the transcript" from the background strip or a "reported" notice: open, scroll, focus
   const reveal = useRevealNonce(child.threadId, child.childKey);
@@ -95,9 +96,9 @@ export const ChildGroup = memo(function ChildGroup({ child, activities }: { chil
         >
           <span className={`${styles.glyph} ${tone}`}>◇</span>
           {state === "running" ? (
-            <LiveLabel className={styles.liveName} text={`subagent: ${capLabel(child.name)}`} />
+            <LiveLabel className={styles.liveName} text={`${label}: ${capLabel(child.name)}`} />
           ) : (
-            <span className={`${styles.name} ${styles.nameLong}`}>subagent: {child.name}</span>
+            <span className={`${styles.name} ${styles.nameLong}`}>{label}: {child.name}</span>
           )}
           {child.description ? (
             <Pill size="sm" className={own.type}>

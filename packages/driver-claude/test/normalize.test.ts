@@ -282,6 +282,14 @@ describe("sub-agent reports", () => {
     expect(report.endsWith("…")).toBe(true);
   });
 
+  it("marks a backgrounded shell command (task_type local_bash) as shell work, a sub-agent as neither", () => {
+    const n = new ClaudeNormalizer({ partialMessages: true });
+    const shell = n.next({ type: "system", subtype: "task_started", task_id: "b", tool_use_id: "tb", description: "Install uv", task_type: "local_bash", is_backgrounded: true, session_id: sid });
+    expect(children(shell)[0]).toMatchObject({ childKey: "tb", name: "Install uv", status: "running", work: "shell" });
+    const agent = n.next({ type: "system", subtype: "task_started", task_id: "a", tool_use_id: "ta", description: "Survey", task_type: "local_agent", session_id: sid });
+    expect(children(agent)[0]?.work).toBeUndefined();
+  });
+
   it("keeps a backgrounded sub-agent running past its placeholder, then settles it on task_notification", () => {
     const n = new ClaudeNormalizer({ partialMessages: true });
     n.next({ type: "assistant", parent_tool_use_id: null, message: { content: [{ type: "tool_use", id: "t", name: "Agent", input: { description: "bg", subagent_type: "Explore" } }] } });

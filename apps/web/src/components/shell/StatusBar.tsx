@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { Thread } from "@tide/contracts";
 import { useModel } from "../../state/model.ts";
-import { useBackgroundAgentCount, useShownThread } from "../../state/hooks.ts";
+import { useBackgroundAgentCount, useBackgroundShellCount, useShownThread } from "../../state/hooks.ts";
 import { contextTitle, formatUsd } from "../../lib/glassBox.ts";
 import { shortInstanceLabel, tightestInstance, windowsText } from "../../lib/limits.ts";
 import { useServerSettings } from "../../state/serverSettings.ts";
@@ -164,9 +164,10 @@ function serverHost(): string {
 /** `Idle`, `Running`, or `1 agent in background` while sub-agents outlive the turn. */
 function ThreadStateWord({ thread }: { thread: Thread }) {
   const background = useBackgroundAgentCount(thread.id);
+  const shells = useBackgroundShellCount(thread.id);
   const limits = useModel((s) => s.model.limits);
   const now = Date.now();
-  return <>{threadStateKey(thread, now, background) === "background" ? backgroundAgentsText(background) : threadStateLabel(thread, now, 0, limits === undefined ? undefined : { limits })}</>;
+  return <>{threadStateKey(thread, now, background) === "background" ? backgroundAgentsText(background, shells) : threadStateLabel(thread, now, 0, limits === undefined ? undefined : { limits })}</>;
 }
 
 export function StatusBar() {

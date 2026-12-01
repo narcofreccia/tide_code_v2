@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyRecord, emptyReadModel, type Activity, type DomainEvent, type ReadModel } from "@tide/contracts";
-import { BACKGROUND_QUIET_MS, countBackgroundAgents, selectBackgroundAgents, selectBackgroundAgentsCore } from "./backgroundAgents.ts";
+import { applyRecord, emptyReadModel, type Activity, type ActivityOf, type DomainEvent, type ReadModel } from "@tide/contracts";
+import { BACKGROUND_QUIET_MS, countBackgroundAgents, countBackgroundShells, selectBackgroundAgents, selectBackgroundAgentsCore } from "./backgroundAgents.ts";
 import { selectRailGroups } from "./selectors.ts";
 
 let seq = 0;
@@ -45,6 +45,13 @@ describe("selectBackgroundAgents", () => {
     ]);
     expect(countBackgroundAgents(m, "t1")).toBe(1);
     expect(countBackgroundAgents(m, "t2")).toBe(0);
+  });
+
+  it("tells backgrounded shell commands apart from sub-agents", () => {
+    const m = apply(idleWithChild(), child("b1", { work: "shell" } as Partial<ActivityOf<"child">>));
+    expect(countBackgroundAgents(m, "t1")).toBe(2);
+    expect(countBackgroundShells(m, "t1")).toBe(1);
+    expect(selectBackgroundAgents(m, "t1", 70).map((a) => [a.childKey, a.shell === true])).toEqual([["b1", true], ["c1", false]]);
   });
 
   it("drops a child once it finished", () => {

@@ -22,7 +22,7 @@ import { MergeGlyph, PrBadge } from "../ui/VcsBadges.tsx";
 import { MergeErrorNotice } from "../workbench/MergeAction.tsx";
 import { RunButton } from "../workbench/run/RunButton.tsx";
 import { threadStateKey, threadStateLabel } from "../../lib/vocab.ts";
-import { useBackgroundAgentCount } from "../../state/hooks.ts";
+import { useBackgroundAgentCount, useBackgroundShellCount } from "../../state/hooks.ts";
 import { useThreadEnvStatus } from "../../state/threadEnv.ts";
 import { Pill } from "../ui/Pill.tsx";
 import { LiveLabel } from "./LiveLabel.tsx";
@@ -105,12 +105,13 @@ export function ThreadHeader({ thread }: { thread: Thread }) {
   const limit = useThreadDeviceLimit(thread.id);
   const command = useTerminalCommand(thread.id, thread.nativeSessionId, limit !== undefined);
   const background = useBackgroundAgentCount(thread.id);
+  const shells = useBackgroundShellCount(thread.id);
   // a limit reset or a quota window passing is no event: tick while either can happen
   useTicker(thread.limited !== undefined ? 30_000 : 0);
   const now = Date.now();
   const limits = useModel((s) => s.model.limits);
   const state = threadStateKey(thread, now, background);
-  const word = threadStateLabel(thread, now, background, limits === undefined ? undefined : { limits });
+  const word = threadStateLabel(thread, now, background, limits === undefined ? undefined : { limits }, shells);
   // quotas live on threads and projects: re-render on those maps, read the rest of the model as is
   useModel((s) => s.model.threads);
   useModel((s) => s.model.projects);

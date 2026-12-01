@@ -1,4 +1,4 @@
-import { countBackgroundAgents } from "@tide/client";
+import { countBackgroundAgents, countBackgroundShells } from "@tide/client";
 import type { Thread } from "@tide/contracts";
 import { useModel } from "./model.ts";
 import { useUi, type View } from "./ui.ts";
@@ -51,4 +51,9 @@ export function useLatestTurnStatus(thread: Thread | undefined): string | undefi
 /** Sub-agents of the thread still working outside a running turn (a number: safe as a store selector). */
 export function useBackgroundAgentCount(threadId: string): number {
   return useModel((s) => countBackgroundAgents(s.model, threadId));
+}
+
+/** How many of those are shell commands the harness backgrounded (a number: store-safe). */
+export function useBackgroundShellCount(threadId: string): number {
+  return useModel((s) => countBackgroundShells(s.model, threadId));
 }

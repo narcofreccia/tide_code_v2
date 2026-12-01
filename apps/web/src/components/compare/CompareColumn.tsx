@@ -4,7 +4,7 @@ import type { DiffResult, Thread } from "@tide/contracts";
 import { formatUsd } from "../../lib/glassBox.ts";
 import { errorText } from "../../lib/dispatchOrToast.ts";
 import { threadStateKey, threadStateLabel } from "../../lib/vocab.ts";
-import { useBackgroundAgentCount } from "../../state/hooks.ts";
+import { useBackgroundAgentCount, useBackgroundShellCount } from "../../state/hooks.ts";
 import { call, useModel } from "../../state/model.ts";
 import { useProvidersSnapshot } from "../../state/providers.ts";
 import { threadHarnessLabel } from "../../lib/vocab.ts";
@@ -50,10 +50,11 @@ function excerptOf(text: string): string {
 export function CompareColumn({ thread, onPick }: { thread: Thread; onPick: () => void }) {
   const providers = useProvidersSnapshot();
   const background = useBackgroundAgentCount(thread.id);
+  const shells = useBackgroundShellCount(thread.id);
   const limits = useModel((s) => s.model.limits);
   const now = Date.now();
   const state = threadStateKey(thread, now, background);
-  const word = threadStateLabel(thread, now, background, limits === undefined ? undefined : { limits });
+  const word = threadStateLabel(thread, now, background, limits === undefined ? undefined : { limits }, shells);
   const last = useModel((s) => {
     const messages = selectThreadMessages(s.model, thread.id).filter((m) => m.role === "assistant");
     return messages[messages.length - 1]?.text;

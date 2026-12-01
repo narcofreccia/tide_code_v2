@@ -149,8 +149,10 @@ Reactors subscribe to events and issue further commands; they hold no business r
 - `DelegationReactor` (`orchestration/delegation.ts`) — wakes the thread that ran `tide_delegate`.
   A delegate *finishes* when it is quiescent (`threadQuiet` in `orchestration/background.ts`): no
   turn queued, requested or running, and no sub-agent still `running` in the background
-  (`hasBackgroundChildren`). A turn that settles while Claude Code's `run_in_background` agents work
-  is not the end: the delegate finishes when the harness turn their report starts settles, or when
+  (`hasBackgroundChildren`). A shell command the harness backgrounds is such a child too: Claude
+  Code reports it as a task (`task_type: local_bash`), and the child row carries `work: "shell"`, so
+  the UI counts it as a shell command, not a sub-agent. A turn that settles while Claude Code's
+  `run_in_background` agents or commands work is not the end: the delegate finishes when the harness turn their report starts settles, or when
   the last of them is closed as lost (`error`, "No report: …"). Each quiet spell starts with one
   event (`quiescedBy`: a `turn.settled`, or a child leaving `running` with nothing in flight), so
   the wake-up goes once. Then, or when it goes `limited` (held until quiet), the parent gets a

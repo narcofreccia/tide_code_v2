@@ -136,6 +136,7 @@ export { clipTarget, displayToolName, shortTarget } from "./toolTarget.ts";
 export {
   BACKGROUND_QUIET_MS,
   countBackgroundAgents,
+  countBackgroundShells,
   selectBackgroundAgents,
   selectBackgroundAgentsCore,
   type BackgroundAgent,

@@ -15,22 +15,25 @@ import styles from "./TurnConclusion.module.css";
 export function turnConclusion(activities: Activity[], earlierStillWorking = 0): string {
   const childKeys = new Set<string>();
   const childState = new Map<string, string>();
+  const shells = new Set<string>();
   for (const a of activities) {
     if (a.kind !== "child") continue;
     childKeys.add(a.childKey);
     childState.set(a.childKey, a.status);
+    if (a.work === "shell") shells.add(a.childKey);
   }
   const tools = activities.filter((a) => a.kind === "tool" && a.parentToolUseId === undefined && !childKeys.has(a.toolUseId)).length;
-  const states = [...childState.values()];
-  const failed = states.filter((s) => s === "error").length;
-  const finished = states.filter((s) => s !== "running").length;
-  const open = states.length - finished;
-
   const parts = ["ended"];
   if (tools > 0) parts.push(plural(tools, "tool call"));
-  if (finished > 0) parts.push(`${plural(finished, "sub-agent")} finished${failed > 0 ? ` (${failed} failed)` : ""}`);
-  if (open > 0) parts.push(`${plural(open, "sub-agent")} with no result yet`);
-  if (open > 0) parts[parts.length - 1] += " · the thread continues when they report";
+  const pending: string[] = [];
+  for (const [noun, isShell] of [["sub-agent", false], ["background command", true]] as const) {
+    const states = [...childState].filter(([key]) => shells.has(key) === isShell).map(([, state]) => state);
+    const failed = states.filter((s) => s === "error").length;
+    const finished = states.filter((s) => s !== "running").length;
+    if (finished > 0) parts.push(`${plural(finished, noun)} finished${failed > 0 ? ` (${failed} failed)` : ""}`);
+    if (states.length > finished) pending.push(`${plural(states.length - finished, noun)} with no result yet`);
+  }
+  if (pending.length > 0) parts.push(...pending.slice(0, -1), `${pending.at(-1)} · the thread continues when they report`);
   // the latest turn: "ended" must not read as "all done" while earlier sub-agents still work
   if (earlierStillWorking > 0) parts.push(`${plural(earlierStillWorking, "sub-agent")} from an earlier turn still working`);
   return parts.join(" · ");

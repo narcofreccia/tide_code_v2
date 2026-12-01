@@ -30,6 +30,8 @@ export interface BackgroundAgentCore {
   turnId: string;
   name: string;
   description?: string;
+  /** a shell command the harness backgrounded, not a sub-agent */
+  shell?: true;
   startedAt: number;
   /** the newest tool row under it, if any */
   last?: BackgroundAgentStep;
@@ -102,6 +104,13 @@ export function countBackgroundAgents(model: ReadModel, threadId: string): numbe
   return backgroundChildrenOf(model, threadId).length;
 }
 
+/** How many of those are shell commands rather than sub-agents (part of `countBackgroundAgents`). */
+export function countBackgroundShells(model: ReadModel, threadId: string): number {
+  let n = 0;
+  for (const child of backgroundChildrenOf(model, threadId)) if (child.work === "shell") n += 1;
+  return n;
+}
+
 function coreOf(child: Child, index: Index): BackgroundAgentCore {
   const stats = index.tools.get(toolKey(child.threadId, child.childKey));
   const newest = stats?.newest;
@@ -117,6 +126,7 @@ function coreOf(child: Child, index: Index): BackgroundAgentCore {
     turnId: child.turnId,
     name: child.name,
     ...(child.description === undefined ? {} : { description: child.description }),
+    ...(child.work === "shell" ? { shell: true as const } : {}),
     startedAt: child.createdAt,
     ...(last === undefined ? {} : { last }),
     lastActivityAt: Math.max(child.updatedAt, newest?.updatedAt ?? 0),
@@ -131,6 +141,7 @@ function sameCore(a: BackgroundAgentCore, b: BackgroundAgentCore): boolean {
     a.turnId === b.turnId &&
     a.name === b.name &&
     a.description === b.description &&
+    a.shell === b.shell &&
     a.startedAt === b.startedAt &&
     a.lastActivityAt === b.lastActivityAt &&
     a.toolCalls === b.toolCalls &&
