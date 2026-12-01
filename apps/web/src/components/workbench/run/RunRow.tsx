@@ -112,13 +112,13 @@ export function RunRow({
   const off = { disabled: limit !== undefined };
 
   return (
-    <div className={styles.row} data-service={key}>
+    <div className={styles.row} data-service={key} data-off={!selected && !live ? "" : undefined}>
       <div className={styles.line}>
         <Checkbox
           checked={selected}
           aria-label={`Include ${service.name} in the stack`}
           disabled={limit !== undefined}
-          title={limit}
+          title={limit ?? (selected ? "Started by Run and Start stack; untick to leave it out" : "Left out of Run and Start stack; tick to include it")}
           onChange={(e) => onToggle(key, e.target.checked)}
         />
         <span

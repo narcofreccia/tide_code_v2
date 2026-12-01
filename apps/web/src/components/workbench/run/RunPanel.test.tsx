@@ -7,7 +7,7 @@ import { useTerminals } from "../../../state/terminals.ts";
 import { useUi } from "../../../state/ui.ts";
 import { useEnvironments } from "../../../state/environments.ts";
 import { RpcCallError } from "@tide/client";
-import { NO_PROFILES, RUN_UNSUPPORTED, RunPanel } from "./RunPanel.tsx";
+import { CHECKOUTS_UNSUPPORTED, NO_PROFILES, RUN_UNSUPPORTED, RunPanel } from "./RunPanel.tsx";
 import { RunReviewHost } from "./RunReviewHost.tsx";
 import { installCommand, relativeCwd, splitCommand } from "./RunRow.tsx";
 import { plan, planRow, project, repo, REPOS, session, status, svc } from "./fixtures.ts";
@@ -209,6 +209,28 @@ describe("RunPanel", () => {
     expect(note.className).not.toMatch(/Error/);
     expect(screen.queryByText(/Could not load run profiles/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Start stack/ })).toBeNull();
+  });
+
+  it("says why no repo has a checkout picker on a server without run.checkouts.*", async () => {
+    setup({
+      "run.plan": () => plan([]),
+      "run.checkouts.list": () => {
+        throw new RpcCallError({ code: "method-not-found", message: "unknown method run.checkouts.list" });
+      },
+    });
+    expect(await screen.findByText(CHECKOUTS_UNSUPPORTED)).toBeDefined();
+    expect(screen.queryByRole("button", { name: /Checkout for/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Start stack/ })).toBeDefined();
+  });
+
+  it("marks a service left out of the stack as off, and the Start button says how many it starts", async () => {
+    setup({ "run.plan": () => plan([]) });
+    await screen.findByText("metro");
+    const row = (key: string): Element | null => document.querySelector(`[data-service="${key}"]`);
+    expect(row("pos_app.metro")?.hasAttribute("data-off")).toBe(true);
+    expect(row("backend.api")?.hasAttribute("data-off")).toBe(false);
+    expect(screen.getByRole("button", { name: /Start stack/ }).getAttribute("title")).toBe("Starts the 3 ticked services");
+    expect(screen.getByRole("checkbox", { name: "Include metro in the stack" }).getAttribute("title")).toMatch(/^Left out of Run and Start stack/);
   });
 
   it("keeps other load errors as a wrapped error line", async () => {

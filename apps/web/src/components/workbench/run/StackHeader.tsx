@@ -92,7 +92,12 @@ export function StackHeader({
       </span>
       <span className={styles.headerActions}>
         {canStart ? (
-          <Button variant="primary" disabled={starting || selectedCount === 0 || limit !== undefined} title={limit} onClick={onStart}>
+          <Button
+            variant="primary"
+            disabled={starting || selectedCount === 0 || limit !== undefined}
+            title={limit ?? (selectedCount === 0 ? "Tick at least one service" : `Starts the ${selectedCount} ticked service${selectedCount === 1 ? "" : "s"}`)}
+            onClick={onStart}
+          >
             <Icon name="play" size={14} />
             Start stack
           </Button>

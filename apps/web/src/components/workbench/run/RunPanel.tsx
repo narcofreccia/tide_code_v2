@@ -22,11 +22,14 @@ import { useProjectDeviceLimit } from "../../../state/deviceAccess.ts";
 import { RunRow } from "./RunRow.tsx";
 import { StackHeader } from "./StackHeader.tsx";
 import { CheckoutPicker } from "./CheckoutPicker.tsx";
+import { listKey, useRunCheckouts } from "../../../state/runCheckouts.ts";
 import styles from "./Run.module.css";
 
 const NO_PINS: Record<string, number> = {};
 
 export const NO_PROFILES = "Tide could not detect how to run this repo.";
+export const CHECKOUTS_UNSUPPORTED =
+  "Every repo runs from its main checkout (the root follows the thread): choosing a branch or worktree per repo needs a newer tide-server on this machine (restart the desktop app / update the server).";
 export const RUN_UNSUPPORTED =
   "Run stack needs a newer tide-server on this machine (restart the desktop app / update the server).";
 
@@ -190,6 +193,8 @@ export function RunPanel({
     // `planKey` stands for selected + pins + checkouts (fresh objects every render)
   }, [projectId, threadId, planKey, canPlan]);
 
+  // an older server has no `run.checkouts.*`: the pickers hide, so say why once
+  const noCheckouts = useRunCheckouts((s) => repos.some((r) => s.lists[listKey(projectId, r.repoId)]?.unsupported === true));
   const byRepo = (repo: RunRepo): StackService[] => services.filter((s) => s.repoId === repo.repoId);
   const hasServices = services.length > 0;
 
@@ -198,7 +203,7 @@ export function RunPanel({
     if (unsupported) return <p className={styles.note}>{RUN_UNSUPPORTED}</p>;
     if (error !== undefined && repos.length === 0) return <p className={styles.loadError}>Could not load run profiles: {error}</p>;
     if (!hasServices && repos.every((r) => r.error === undefined)) return <EmptyProfiles projectId={projectId} repos={repos} />;
-    return repos.map((repo) => (
+    const groups = repos.map((repo) => (
       <RepoGroup key={repo.repoId} repo={repo} projectId={projectId} threadId={threadId}>
         {byRepo(repo).map((item) => (
           <RunRow
@@ -215,6 +220,7 @@ export function RunPanel({
         ))}
       </RepoGroup>
     ));
+    return noCheckouts ? [<p key="no-checkouts" className={styles.note}>{CHECKOUTS_UNSUPPORTED}</p>, ...groups] : groups;
   })();
 
   return (

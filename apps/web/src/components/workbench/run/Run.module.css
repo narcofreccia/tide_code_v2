@@ -63,6 +63,8 @@
 /* ---- row ---- */
 .row { display: flex; flex-direction: column; justify-content: center; min-width: 0; min-height: var(--row-h); padding: 0 var(--sp-2); }
 .row:hover { background: var(--surface-hover); }
+/* left out of the stack and not running: the whole row reads as off, not only its port */
+.row[data-off] .name { color: var(--muted); }
 .line { display: flex; align-items: center; gap: var(--sp-2); height: var(--row-h); min-width: 0; }
 .name { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* middle ellipsis: the head shrinks with …, the tail stays; the full command is the title */

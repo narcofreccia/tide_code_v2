@@ -119,7 +119,11 @@ removed) and local branches without one (Tide creates a run checkout on start). 
 stack is up restarts only that repo's services on the same ports, and a Preview showing one of them
 reloads once it is ready again. The collapsed strip above a live preview shows one picker per repo with
 services on. A Run-button start that would move a running repo opens the plan dialog, which lists the
-switches. All checkouts share one dev database.
+switches. All checkouts share one dev database. On a server without `run.checkouts.*` the pills are
+absent and one note at the top of the panel says why.
+
+**Service checkbox**: each row's checkbox decides whether Run and Start stack start that service (saved
+per project). A row left out and not running is muted; the Start stack tooltip gives the count.
 
 **Compare View** starts from the **Compare** tab in the New Thread dialog, which fans one prompt
 out to 2–4 worktree threads sharing a `compareGroupId`. The side-by-side view shows each
