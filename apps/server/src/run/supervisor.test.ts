@@ -108,7 +108,7 @@ describe("RunSupervisor", () => {
     expect(webPty?.spec.env["VITE_API_URL"]).toBe("http://10.0.0.2:8001");
     expect(t.ptys.list("run:p1").map((p) => p.label)).toEqual(["api", "web"]);
     await t.c.advance(300);
-    expect(apiPty?.written).toEqual([" uvicorn app:app --port 8001; exit\n"]);
+    expect(apiPty?.written).toEqual([" uvicorn app:app --port 8001 --host 0.0.0.0; exit\n"]);
     expect(stateOf(t.sup, "backend.api")).toMatchObject({ state: "starting", pid: apiPty?.pid, ports: { http: 8001 } });
   });
 

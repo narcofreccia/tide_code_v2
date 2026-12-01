@@ -79,7 +79,8 @@ export function createBunBackend(): PtyBackend {
         },
         write: (data) => terminal.write(data),
         resize: (cols, rows) => terminal.resize(cols, rows),
-        kill: () => proc.kill(),
+        // a hang-up, like node-pty: an interactive shell ignores Bun's default SIGTERM
+        kill: () => proc.kill("SIGHUP"),
         killTree: async (signal) => {
           if (typeof pid === "number") await killProcessTree(pid, signal);
           else proc.kill(signal);

@@ -55,6 +55,8 @@ export interface VcsEnv {
   worktreeFailures: Map<string, string>;
   /** threadId -> how its worktree differs from what was asked; one row on its first turn */
   worktreeNotices: Map<string, { kind: "info" | "error"; text: string }>;
+  /** threads whose `worktree.attach` in flight only renames the branch: same checkout, the session stays open */
+  branchRenames: Set<string>;
 }
 
 export function message(err: unknown): string {

@@ -182,7 +182,7 @@ describe("PtyManager bookkeeping (fake backend)", () => {
     ptys.attach(id, sink.emit);
     ptys.kill(id);
     fake.handles[0]?.exit(0);
-    expect(sink.chunks.filter((c) => c.kind === "exit")).toEqual([{ kind: "exit", code: 143, signal: "SIGTERM" }]);
+    expect(sink.chunks.filter((c) => c.kind === "exit")).toEqual([{ kind: "exit", code: 129, signal: "SIGHUP" }]);
   });
 });
 
@@ -323,6 +323,25 @@ describe("PtyManager owners, env, commands and stop (fake backend)", () => {
     expect(fake.handles[0]?.signals).toEqual(["SIGINT"]);
     expect(fake.handles[0]?.killed).toBe(1);
     expect(ptys.alive(id)).toBe(false);
+  });
+
+  it("hangs up once, so a shell that ignores it still ends at SIGKILL after two graces", async () => {
+    const fake = fakeBackend();
+    const timers = manualTimers();
+    const ptys = new PtyManager({ backend: fake.backend, sleep: timers.sleep, stopPollMs: 250, children: async () => [] });
+    const id = await ptys.create({ ownerId: "run:p1", cwd: "/tmp", cols: 80, rows: 24 });
+    fake.handles[0]!.ignoresHangup = true;
+    let done = false;
+    const stopped = ptys.stop(id, { graceMs: 3000 }).then(() => {
+      done = true;
+    });
+    await timers.advance(0);
+    for (let t = 0; t < 6000; t += 250) await timers.advance(250);
+    await timers.advance(0);
+    await stopped;
+    expect(done).toBe(true);
+    expect(fake.handles[0]?.killed).toBe(1);
+    expect(fake.handles[0]?.signals).toEqual(["SIGINT", "SIGTERM", "SIGKILL"]);
   });
 
   it("stopOwner ends early when the tree exits on SIGINT", async () => {

@@ -18,6 +18,7 @@ import { recordAfter, recordBefore } from "./reactorCheckpoints.ts";
 import { dispatch, generate, gitSettings, info, type VcsEnv } from "./reactorEnv.ts";
 import { mergeBack, pushBranch } from "./reactorMerge.ts";
 import { publish } from "./reactorPublish.ts";
+import { renameBranchForTitle } from "./reactorRename.ts";
 import { createWorktree, destroy, detach, gcCheckpoints } from "./reactorWorktree.ts";
 import { worktreeFailureText, WorktreeManager } from "./worktrees.ts";
 
@@ -59,6 +60,8 @@ export class VcsReactor {
   #deletions: Promise<void> = Promise.resolve();
   #inflight = new Set<Promise<unknown>>();
   #unsubscribe: (() => void) | undefined;
+  /** threadId -> title as of the last event seen: `thread.updated` reaches us after it applied, without the old title */
+  #titles = new Map<string, string>();
 
   constructor(options: VcsReactorOptions) {
     const gh = options.gh ?? new Gh();
@@ -83,6 +86,7 @@ export class VcsReactor {
       pushMuted: new Set(),
       worktreeFailures: new Map(),
       worktreeNotices: new Map(),
+      branchRenames: new Set(),
       merge:
         options.merge ??
         new MergeBack({
@@ -101,7 +105,9 @@ export class VcsReactor {
   }
 
   start(): void {
-    this.#unsubscribe ??= this.#env.engine.subscribe((record) => this.#onRecord(record));
+    if (this.#unsubscribe !== undefined) return;
+    for (const thread of Object.values(this.#env.engine.getModel().threads)) this.#titles.set(thread.id, thread.title);
+    this.#unsubscribe = this.#env.engine.subscribe((record) => this.#onRecord(record));
   }
 
   stop(): void {
@@ -127,6 +133,7 @@ export class VcsReactor {
     const event = record.event;
     switch (event.type) {
       case "thread.created":
+        this.#titles.set(event.thread.id, event.thread.title);
         if (event.useWorktree === true) this.#enqueue(event.thread.id, () => createWorktree(this.#env, event.thread.id, event.baseRef));
         return;
       case "turn.requested":
@@ -158,7 +165,16 @@ export class VcsReactor {
           this.#journaled(record.seq, event.threadId, "archive", async () => void (await detach(this.#env, event.threadId, false)));
         }
         return;
+      case "thread.updated": {
+        const title = event.patch.title;
+        if (title === undefined) return;
+        const previous = this.#titles.get(event.threadId);
+        this.#titles.set(event.threadId, title);
+        if (previous !== undefined && previous !== title) this.#enqueue(event.threadId, () => renameBranchForTitle(this.#env, event.threadId, previous));
+        return;
+      }
       case "thread.deleted":
+        this.#titles.delete(event.threadId);
         // a cascade emits one event per thread and those may share a checkout and a branch:
         // deletions run one at a time, so the second finds the directory and branch already gone
         this.#enqueue(event.threadId, () => this.#oneDeletionAtATime(() => destroy(this.#env, event)));
@@ -186,6 +202,8 @@ export class VcsReactor {
       }
       case "worktree.attached":
         this.#env.worktreeFailures.delete(event.threadId);
+        // a branch rename keeps the checkout: the harness session's cwd is still right
+        if (this.#env.branchRenames.has(event.threadId)) return;
         this.#track(this.#env.sessions?.close(event.threadId) ?? Promise.resolve());
         return;
       case "publish.requested": {

@@ -39,6 +39,15 @@ export class NotARepositoryError extends Error {
 
 const shortId = (id: string): string => id.slice(-8).toLowerCase();
 
+/**
+ * The names `#freeBranch` gives a thread titled `title`: `tide/<slug>` (`tide/<short id>` when the
+ * slug is empty), or that plus `-<short id>` when the first was taken.
+ */
+export function tideBranchNames(threadId: string, title: string): [string, string] {
+  const base = `tide/${slugify(title) || shortId(threadId)}`;
+  return [base, `${base}-${shortId(threadId)}`];
+}
+
 /** `<title slug>-<id tail>`: the project's directory name under `<TIDE_HOME>/worktrees` and `<TIDE_HOME>/run-worktrees`. */
 export function projectSlug(project: Project): string {
   return `${slugify(project.title) || slugify(basename(project.rootPath)) || "project"}-${project.id.slice(-6).toLowerCase()}`;
@@ -153,9 +162,39 @@ export class WorktreeManager {
 
   /** `tide/<title slug>`, suffixed with the thread's short id when that name is taken. */
   async #freeBranch(root: Git, thread: Thread): Promise<string> {
-    const base = `tide/${slugify(thread.title) || shortId(thread.id)}`;
+    const [base, suffixed] = tideBranchNames(thread.id, thread.title);
     if ((await root.revParse(`refs/heads/${base}`)) === undefined) return base;
-    return `${base}-${shortId(thread.id)}`;
+    return suffixed;
+  }
+
+  /**
+   * Renames the local branch `from` (checked out in the thread's worktree) to the name
+   * `#freeBranch` gives `thread` under its current title. Run in the main repo: `git branch -m`
+   * also moves the HEAD of the linked worktree that has it checked out. Returns the new name, or
+   * undefined (with the reason logged) when `from` is gone, has an upstream, exists on a remote,
+   * or already is that name.
+   */
+  async renameBranch(rootPath: string, thread: Thread, from: string): Promise<string | undefined> {
+    return this.#withLock(rootPath, async () => {
+      const root = this.#git(rootPath);
+      if ((await root.revParse(`refs/heads/${from}`)) === undefined) {
+        this.#log(`[vcs] branch rename skipped: ${from} does not exist`);
+        return undefined;
+      }
+      if ((await root.tryRun(["rev-parse", "--abbrev-ref", `${from}@{upstream}`])).code === 0) {
+        this.#log(`[vcs] branch rename skipped: ${from} has an upstream`);
+        return undefined;
+      }
+      const remotes = await root.tryRun(["for-each-ref", "--format=%(refname)", "refs/remotes"]);
+      if (remotes.code !== 0 || remotes.stdout.split("\n").some((ref) => ref.trim().endsWith(`/${from}`))) {
+        this.#log(`[vcs] branch rename skipped: ${from} is on a remote (or remotes could not be listed)`);
+        return undefined;
+      }
+      const to = await this.#freeBranch(root, thread);
+      if (to === from) return undefined;
+      await root.run(["branch", "-m", from, to]);
+      return to;
+    });
   }
 
   async remove(project: Project, thread: Thread): Promise<void> {

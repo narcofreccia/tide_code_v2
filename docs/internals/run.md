@@ -106,6 +106,14 @@ place, or appends a `## Run with Tide` section (prose table plus block). It neve
 - A moved port reaches the process three ways: an env var (`how: env`), a flag appended to the command
   (`how: flag`, plus `strictFlag`), or not at all (`how: fixed`, see limits).
 - `connects` env vars are re-rendered from the assigned ports so each service finds its peers.
+- A connect whose template uses `${host}` is for a phone or simulator, so its target must listen on
+  every interface, not only 127.0.0.1. When the target is a selected service Tide knows (uvicorn,
+  `flask run`, Vite: `--host 0.0.0.0`; `next dev`: `-H 0.0.0.0`; `rails server`: `-b 0.0.0.0`), the
+  plan appends that flag to its command (unless the command already picks an address) and warns
+  "listens on the network". Otherwise (unknown server such as Django or Expo, fixed port, target not
+  in the stack, no LAN address) `${host}` renders as `localhost`, which still works from the Mac's
+  browser and the iOS simulator, and the plan warns that a phone can't reach it. An open `?:<port>`
+  connect follows the one other selected service whose listen prefers that port (bindHost.ts).
 - Env is injected into the process environment only. Tide never edits `.env` files. A repo that loads
   `.env` with override semantics (`dotenv` with `override: true`, `load_dotenv(override=True)`) ignores
   injected values; the scanner flags this as a profile warning and the settings page shows it.

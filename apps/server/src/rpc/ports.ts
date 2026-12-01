@@ -92,13 +92,11 @@ export async function projectPorts(deps: PortDeps, projectId: string, fresh = fa
       path: thread.worktreePath !== undefined ? await canonical(thread.worktreePath) : undefined,
       sockets: await terminalSockets(deps.ptys.pids(thread.id)),
     }))),
-    Promise.all(Object.entries(session?.services ?? {}).map(async ([key, status]) => ({
+    Object.entries(session?.services ?? {}).map(([key, status]) => ({
       key,
       status,
       row: session?.plan?.rows.find((row) => row.key === key),
-      sockets: await terminalSockets(status.pid !== undefined && status.state !== "external" &&
-        status.state !== "exited" && status.state !== "failed" ? [status.pid] : []),
-    }))),
+    })),
   ]);
   checkouts.sort((a, b) => (b.path?.length ?? 0) - (a.path?.length ?? 0) ||
     a.thread.createdAt - b.thread.createdAt || a.thread.id.localeCompare(b.thread.id));
@@ -108,11 +106,14 @@ export async function projectPorts(deps: PortDeps, projectId: string, fresh = fa
     const base = { port, pid, command, url: `http://127.0.0.1:${port}` };
     const key = socketKey(listener);
     const cwd = listener.cwd !== undefined ? await canonical(listener.cwd) : undefined;
-    const managed = services.find(({ status, sockets }) =>
-      status.state !== "exited" && status.state !== "failed" &&
+    // a launched service's pid is its terminal shell: every listener below it is the service's, not
+    // just the first per port (uvicorn --reload: the reloader and its worker share the socket)
+    const chain = ancestors(pid, lineage.parents);
+    const managed = services.find(({ status }) =>
+      status.state !== "exited" && status.state !== "failed" && status.pid !== undefined &&
       (status.state === "external"
         ? status.pid === pid && Object.values(status.ports).includes(port)
-        : status.pid === pid || sockets.has(key)),
+        : status.pid === pid || chain.includes(status.pid)),
     );
     if (managed !== undefined) {
       const worktree = session?.worktree;

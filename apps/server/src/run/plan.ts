@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import type { RunConflict, RunListen, RunMove, RunPlan, RunPlanRow, RunRepo, RunService } from "@tide/contracts";
+import type { RunConflict, RunConnect, RunListen, RunMove, RunPlan, RunPlanRow, RunRepo, RunService } from "@tide/contracts";
+import { forwardArgs, lanReach, withBindHost, type BindRule } from "./bindHost.ts";
 import { parseKey, serviceKey as serviceKeyOf } from "./keys.ts";
 
 /** listen key from a service key (`<repoKey>.<serviceId>` + `.<listen>`), see keys.ts */
@@ -72,8 +73,7 @@ export function withPortFlag(command: string, listen: RunListen, port: number): 
   let cmd = command;
   const flag = listen.flag ?? "--port";
   cmd = cmd.replace(new RegExp(`\\s${escapeRe(flag)}(?:=|\\s+)\\S+`, "g"), "");
-  // `npm run x` forwards flags to the script only after `--`; pnpm/yarn/npx forward them anyway
-  if (/(^|[\s;&|])npm\s+run(?:-script)?\s+\S+/.test(cmd) && !/\s--(?=\s|$)/.test(cmd)) cmd = `${cmd} --`;
+  cmd = forwardArgs(cmd);
   cmd = listen.flagStyle === "equals" ? `${cmd} ${flag}=${port}` : `${cmd} ${flag} ${port}`;
   if (listen.strictFlag !== undefined && !new RegExp(`(^|\\s)${escapeRe(listen.strictFlag)}(?=\\s|=|$)`).test(cmd)) cmd = `${cmd} ${listen.strictFlag}`;
   return cmd;
@@ -92,6 +92,18 @@ function resolveTarget(target: string, byKey: Map<string, Svc>): { svc: Svc; lis
 }
 
 /**
+ * A connect's target: a service key, or `?:<port>` that `resolveConnects` left open, matched here to
+ * the one other selected service whose listen prefers that port (so it follows that listen's moves).
+ */
+function connectTarget(connect: RunConnect, from: Svc, byKey: Map<string, Svc>, ordered: Svc[]): { svc: Svc; listen: RunListen } | undefined {
+  const unresolved = /^\?:(\d+)$/.exec(connect.to);
+  if (unresolved === null) return resolveTarget(connect.to, byKey);
+  const port = Number(unresolved[1]);
+  const owners = ordered.flatMap((svc) => (svc.key === from.key ? [] : svc.service.listens.filter((l) => l.port === port).map((listen) => ({ svc, listen }))));
+  return owners.length === 1 ? owners[0] : undefined;
+}
+
+/**
  * Plans a stack start (pure). Order: topological by `dependsOn`. Port assignment visits fixed listens
  * first, then pinned ones, then the movable rest ordered by inbound connects (how many other selected
  * services point at the listen, most first, so the one everybody's URLs name keeps its port), ties in
@@ -100,7 +112,9 @@ function resolveTarget(target: string, byKey: Map<string, Svc>): { svc: Svc; lis
  * movable one moves to the first free port of its range, avoiding first the ports later listens want,
  * the `?:<port>` targets of unresolved connects and the preferred ports of unselected services; when
  * nothing outside that set is free it takes any free port. Each move is reported in `moves`. Env:
- * static `env`, then the listens, then the connects rendered from the ports this plan assigned.
+ * static `env`, then the listens, then the connects rendered from the ports this plan assigned. A
+ * `${host}` connect makes its target listen on every interface (bindHost.ts); when that is not
+ * possible `${host}` renders as `localhost`, with a warning.
  */
 export function planStack(input: PlanInput): RunPlan {
   const warnings: string[] = [];
@@ -134,12 +148,12 @@ export function planStack(input: PlanInput): RunPlan {
   const reserved = new Set<number>();
   for (const s of ordered) {
     for (const c of s.service.connects) {
+      const target = connectTarget(c, s, byKey, ordered);
       const unresolved = /^\?:(\d+)$/.exec(c.to);
-      if (unresolved !== null) {
+      if (unresolved !== null && target === undefined) {
         reserved.add(Number(unresolved[1]));
         continue;
       }
-      const target = resolveTarget(c.to, byKey);
       if (target === undefined || target.svc.key === s.key || !orderedKeys.has(target.svc.key)) continue;
       const lkey = listenKeyOf(target.svc.key, target.listen.name);
       inbound.set(lkey, (inbound.get(lkey) ?? 0) + 1);
@@ -220,13 +234,31 @@ export function planStack(input: PlanInput): RunPlan {
   });
 
   // ---- env and commands ----
-  const portOf = (target: string): { port: number; selected: boolean } | undefined => {
-    const resolved = resolveTarget(target, byKey);
-    if (resolved === undefined) return undefined;
+  const portOf = (resolved: { svc: Svc; listen: RunListen }): { port: number; selected: boolean } => {
     const { svc, listen } = resolved;
     const planned = assigned.get(svc.key)?.[listen.name];
     return planned !== undefined ? { port: planned, selected: true } : { port: listen.port, selected: false };
   };
+
+  // `${host}` connects: the target listens on every interface, or the connect falls back to localhost
+  const hostOf = new Map<RunConnect, string>();
+  const binds = new Map<string, BindRule>();
+  for (const s of ordered) {
+    for (const connect of s.service.connects) {
+      if (!connect.template.includes("${host}")) continue;
+      const target = connectTarget(connect, s, byKey, ordered);
+      const reach = lanReach(input.host, target === undefined ? undefined : { key: target.svc.key, service: target.svc.service, listen: target.listen, selected: orderedKeys.has(target.svc.key) });
+      if (!reach.ok) {
+        hostOf.set(connect, "localhost");
+        warnings.push(`${s.key}: ${connect.env} uses localhost because ${reach.why}; a phone can't reach it`);
+        continue;
+      }
+      if (reach.rule !== undefined && target !== undefined && !binds.has(target.svc.key)) {
+        binds.set(target.svc.key, reach.rule);
+        warnings.push(`${target.svc.key}: listens on the network (${reach.rule.args}) so ${s.key}'s ${connect.env} works from a phone`);
+      }
+    }
+  }
 
   const rows: RunPlanRow[] = ordered.map((svc) => {
     const { service } = svc;
@@ -240,20 +272,24 @@ export function planStack(input: PlanInput): RunPlan {
         else warnings.push(`${listenKeyOf(svc.key, listen.name)}: passed by env but names no variable`);
       } else if (listen.how === "flag") command = withPortFlag(command, listen, port);
     }
+    const bind = binds.get(svc.key);
+    if (bind !== undefined) command = withBindHost(command, bind);
     for (const connect of service.connects) {
+      const host = hostOf.get(connect) ?? input.host;
+      const resolved = connectTarget(connect, svc, byKey, ordered);
       const unresolved = /^\?:(\d+)$/.exec(connect.to);
-      if (unresolved !== null) {
+      if (unresolved !== null && resolved === undefined) {
         const port = Number(unresolved[1]);
-        env[connect.env] = render(connect.template, port, input.host);
+        env[connect.env] = render(connect.template, port, host);
         warnings.push(`${svc.key}: ${connect.env} points at port ${port}, which no service in the stack owns`);
         continue;
       }
-      const target = portOf(connect.to);
-      if (target === undefined) {
+      if (resolved === undefined) {
         warnings.push(`${svc.key}: ${connect.env} points at ${connect.to}, which is unknown`);
         continue;
       }
-      env[connect.env] = render(connect.template, target.port, input.host);
+      const target = portOf(resolved);
+      env[connect.env] = render(connect.template, target.port, host);
       if (!target.selected) warnings.push(`${svc.key}: ${connect.env} → ${connect.to} not in the stack; using its default`);
     }
     const reason = blocked.get(svc.key);

@@ -198,3 +198,16 @@ it("emits an initial snapshot, then only changes, and clears the subscription ti
     vi.useRealTimers();
   }
 });
+
+it("attributes a reloader and its worker sharing one socket to the run service, not to a terminal", async () => {
+  // uvicorn --reload: 721 (reloader, child of the service's shell 700) and 722 (worker, child of 721)
+  const { connection, frames, host } = setup("/repo", "/linked", undefined, { processes: "721 700 python\n722 721 python" });
+  host.set(721, { port: 8000, cwd: "/repo" });
+  host.set(722, { port: 8000, cwd: "/repo" });
+  await connection.handleRequest("ports", "ports.project", { projectId: "p" });
+  const ports = (frames[0] as { result: { ports: { pid: number; port: number; source: string; serviceKey?: string }[] } }).result.ports;
+  expect(ports.filter((p) => p.port === 8000).map(({ pid, source, serviceKey }) => ({ pid, source, serviceKey }))).toEqual([
+    { pid: 721, source: "run-stack", serviceKey: "root.web" },
+    { pid: 722, source: "run-stack", serviceKey: "root.web" },
+  ]);
+});

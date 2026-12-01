@@ -319,6 +319,9 @@ export class PtyManager {
     const entry = this.#require(ptyId);
     const grace = options.graceMs ?? STOP_GRACE_MS;
     const steps: TreeSignal[] = ["SIGINT", "SIGTERM", "SIGKILL"];
+    // the shell outlives its job (an interactive shell ignores SIGINT/SIGTERM): hang it up once, and let
+    // that wait count toward the step's grace, so an emptied shell closes in about one poll
+    let hungUp = false;
     for (const signal of steps) {
       if (!entry.alive) return;
       try {
@@ -330,16 +333,15 @@ export class PtyManager {
         await Promise.race([entry.exited, this.#sleep(Math.min(this.#stopPollMs, grace - waited))]);
         if (!entry.alive) return;
         const pid = entry.handle.pid;
-        if (signal === "SIGKILL" || pid === undefined) continue;
+        if (hungUp || signal === "SIGKILL" || pid === undefined) continue;
         const children = await this.#children(pid).catch(() => [1]);
         if (children.length > 0 || !entry.alive) continue;
+        hungUp = true;
         try {
           entry.handle.kill();
         } catch (err) {
           this.#log("[pty] hangup failed", err);
         }
-        await Promise.race([entry.exited, this.#sleep(grace)]);
-        if (!entry.alive) return;
       }
     }
   }

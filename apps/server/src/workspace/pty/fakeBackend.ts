@@ -14,6 +14,8 @@ export interface FakePty {
   signals: TreeSignal[];
   /** the signals this terminal dies on (default: SIGKILL only) */
   diesOn: Set<TreeSignal>;
+  /** a hang-up (`kill()`) is counted but does not end it */
+  ignoresHangup?: boolean;
 }
 
 /** A PtyBackend whose terminals are driven by the test rather than by a real process. */
@@ -55,7 +57,7 @@ export function fakeBackend(options: { firstPid?: number } = {}): { backend: Pty
         resize: (cols, rows) => handle.resized.push([cols, rows]),
         kill: () => {
           handle.killed++;
-          exit({ code: 143, signal: "SIGTERM" });
+          if (handle.ignoresHangup !== true) exit({ code: 129, signal: "SIGHUP" });
         },
         killTree: async (signal) => {
           handle.signals.push(signal);
