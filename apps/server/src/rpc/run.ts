@@ -6,7 +6,7 @@ import type { Engine } from "../orchestration/engine.ts";
 import { inferWithModel, invalidate, loadRepoProfile, projectRepos, QUICKSTART, resolveConnects, RUN_JSON, saveRunJson, type InferDeps } from "../run/profiles.ts";
 import { writeQuickstart } from "../run/quickstart.ts";
 import { defaultRepoKey, nodeRepoFs, scanRepo } from "../run/scan.ts";
-import { rehomeVenvs } from "../run/venv.ts";
+import { rehomeVenvs, withMainVenvs } from "../run/venv.ts";
 import { RpcException, type RpcRouter } from "./router.ts";
 
 export type RunProfileDeps = InferDeps & { engine: Pick<Engine, "getModel"> };
@@ -62,7 +62,7 @@ async function loadCheckout(main: RunRepo, path: string): Promise<RunRepo> {
   const own = (await isFile(join(path, QUICKSTART))) || (await isFile(join(path, RUN_JSON)));
   if (!own) return { ...main, path };
   try {
-    const loaded = await loadRepoProfile(path, { repoKey: main.repoKey, write: false });
+    const loaded = await loadRepoProfile(path, { repoKey: main.repoKey, write: false, fs: withMainVenvs(nodeRepoFs(path), nodeRepoFs(main.path)) });
     const { profile: _main, error: _error, ...base } = main;
     return {
       ...base,

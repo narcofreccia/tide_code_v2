@@ -67,3 +67,33 @@ describe("rehomeVenvs", () => {
     expect(odd.services.map((s) => s.command)).toEqual(commands.slice(1, 4));
   });
 });
+
+describe("a worktree with its own QUICKSTART.md and no venv", () => {
+  it("is scanned with the main checkout's venv, so it runs activated from there", async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { loadRepoProfile } = await import("./profiles.ts");
+    const { loadRepoAt } = await import("../rpc/run.ts");
+    const root = mkdtempSync(join(tmpdir(), "tide-venv-wt-"));
+    const repo = (dir: string): string => {
+      mkdirSync(join(dir, "app"), { recursive: true });
+      writeFileSync(join(dir, "requirements.txt"), "fastapi\nuvicorn\ncelery\nredis\n");
+      writeFileSync(join(dir, "app", "main.py"), "from fastapi import FastAPI\napp = FastAPI()\n");
+      writeFileSync(join(dir, "app", "celery_app.py"), "from celery import Celery\ncelery = Celery('x')\n");
+      writeFileSync(join(dir, "QUICKSTART.md"), "# Quickstart\n\nCreate a venv and install the requirements.\n");
+      return dir;
+    };
+    const mainPath = repo(join(root, "main"));
+    mkdirSync(join(mainPath, "venv", "bin"), { recursive: true });
+    writeFileSync(join(mainPath, "venv", "bin", "activate"), "");
+    const wt = repo(join(root, "wt"));
+    const loaded = await loadRepoProfile(mainPath, { write: false });
+    const main = { repoId: "r", path: mainPath, label: "main", repoKey: "repo", stale: false, ...(loaded.profile ? { profile: loaded.profile } : {}) };
+    const at = await loadRepoAt(main, wt);
+    const commands = (at.profile?.services ?? []).filter((s) => s.id !== "redis").map((s) => s.command);
+    expect(commands.length).toBeGreaterThan(0);
+    for (const c of commands) expect(c.startsWith(`source ${shellQuote(join(mainPath, "venv", "bin", "activate"))} && `)).toBe(true);
+    expect(at.profile?.warnings.some((w) => w.includes("using the main checkout's"))).toBe(true);
+  });
+});

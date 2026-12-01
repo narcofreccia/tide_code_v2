@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { RunService } from "@tide/contracts";
+import type { RepoFs } from "./fsFacade.ts";
 
 /**
  * A run profile re-homed onto another checkout (a thread's worktree) keeps commands like
@@ -52,4 +53,19 @@ export async function rehomeVenvs(services: RunService[], deps: VenvDeps): Promi
     if (!warnings.has(mainVenv)) warnings.set(mainVenv, `no ${rel} in this checkout; using the main checkout's (${mainVenv})`);
   }
   return { services: out, warnings: [...warnings.values()] };
+}
+
+// a venv's activate script, at the root or under a service dir
+const VENV_PROBE = /(^|\/)\.?venv\/bin\/activate$/;
+
+/**
+ * The checkout's fs for a profile scan, with venv probes falling back to the main checkout: a worktree carrying its
+ * own QUICKSTART.md is scanned there, and without this its commands lose `source venv/bin/activate` (the venv is
+ * gitignored), so `rehomeVenvs` has nothing to point at the main checkout's venv.
+ */
+export function withMainVenvs(fs: RepoFs, main: RepoFs): RepoFs {
+  return {
+    ...fs,
+    exists: async (rel) => (await fs.exists(rel)) || (VENV_PROBE.test(rel) && (await main.exists(rel))),
+  };
 }
