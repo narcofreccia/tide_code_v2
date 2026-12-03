@@ -1,20 +1,15 @@
 import { memo, useCallback, useRef, useState } from "react";
 import type { SerializedImage } from "../../state/drafts.ts";
-import { errorText } from "../../lib/dispatchOrToast.ts";
 import { showToast } from "../../state/toast.ts";
+import { prepareImageFile } from "../../lib/draftAttachments.ts";
 import {
   MAX_IMAGES,
-  MAX_IMAGE_BYTES,
   formatBytes,
-  isHeic,
-  readImageFile,
   revokeThumbnail,
   thumbnailUrl,
   thumbnailUrlOf,
   type PendingImage,
 } from "../../lib/images.ts";
-import { fitImage } from "../../lib/imageShrink.ts";
-import { convertHeic } from "../../lib/heic.ts";
 import { Icon } from "../ui/Icon.tsx";
 import styles from "./Attachments.module.css";
 
@@ -58,29 +53,18 @@ export function useAttachments(): Attachments {
         showToast(`At most ${MAX_IMAGES} images per message`);
         break;
       }
-      try {
-        // iPhone photos become JPEG; over the cap, re-encode smaller (a Retina screenshot is often 6–10 MB)
-        const usable = isHeic(file) ? await convertHeic(file) : file;
-        const fitted = await fitImage(usable, MAX_IMAGE_BYTES);
-        if (fitted === undefined) {
-          showToast(`${file.name || "Image"} is larger than ${formatBytes(MAX_IMAGE_BYTES)} and could not be shrunk`);
-          continue;
-        }
-        const source = fitted === usable ? usable : new File([fitted], usable.name, { type: fitted.type });
-        const read = await readImageFile(source);
-        commit([
-          ...current.current,
-          {
-            id: freshId(),
-            mediaType: read.mediaType,
-            data: read.data,
-            bytes: read.bytes,
-            url: thumbnailUrl(source, read.mediaType, read.data),
-          },
-        ]);
-      } catch (error: unknown) {
-        showToast(errorText(error));
-      }
+      const prepared = await prepareImageFile(file);
+      if (!prepared) continue;
+      commit([
+        ...current.current,
+        {
+          id: freshId(),
+          mediaType: prepared.mediaType,
+          data: prepared.data,
+          bytes: prepared.bytes,
+          url: thumbnailUrl(prepared.source, prepared.mediaType, prepared.data),
+        },
+      ]);
     }
   }, []);
 

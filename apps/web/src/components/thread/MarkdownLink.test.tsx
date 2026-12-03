@@ -12,18 +12,20 @@ vi.mock("../../state/model.ts", async (importOriginal) => ({
 }));
 
 import { useEnvironments } from "../../state/environments.ts";
+import { resetFiles, useFiles } from "../../state/files.ts";
 import { useUi } from "../../state/ui.ts";
 import { activeTab, threadTabs, useWorkbench } from "../../state/workbench.ts";
 import { attachFakeStore, makeThread, modelWith, resetUi } from "../../testHarness.ts";
 import { Markdown } from "./Markdown.tsx";
-import { markdownUrlTransform, parseFileLink, relativeToRoot } from "./MarkdownLink.tsx";
+import { MarkdownThreadContext, markdownUrlTransform, parseFileLink, relativeToRoot } from "./MarkdownLink.tsx";
 
 afterEach(() => {
   cleanup();
   resetUi();
+  resetFiles();
   rpcCalls.length = 0;
   rpcReply = async () => ({ ok: true });
-  useWorkbench.setState({ tabs: {}, active: {}, reveal: {} });
+  useWorkbench.setState({ tabs: {}, active: {}, reveal: {}, treeVisible: false, quickOpen: false, quickOpenQuery: "" });
   useEnvironments.setState({ primaryId: undefined, environments: [], statuses: {} } as never);
   vi.restoreAllMocks();
 });
@@ -139,5 +141,145 @@ describe("Markdown link clicks", () => {
     await waitFor(() => {
       expect(openSpy).toHaveBeenCalledWith("https://example.com/guide", "_blank", "noopener,noreferrer");
     });
+  });
+
+  it("resolves bare filename markdown links against the thread file index", async () => {
+    const thread = makeThread("t1", { projectId: "p1", worktreePath: "/tmp/wt/t1" });
+    attachFakeStore(
+      modelWith({
+        projects: { p1: { id: "p1", title: "Demo", rootPath: "/Users/mac/dev/demo", createdAt: 1, updatedAt: 1 } },
+        threads: { t1: thread },
+      }),
+    );
+    useFiles.setState({
+      indexes: {
+        t1: {
+          loading: false,
+          data: {
+            paths: ["apps/mobile/components/SubtitlesSheet.tsx", "apps/mobile/components/ExportSheet.tsx"],
+            truncated: false,
+          },
+        },
+      },
+    });
+    useUi.setState({ view: "thread", selectedThreadId: "t1", focusMode: "thread" });
+
+    render(
+      <MarkdownThreadContext.Provider value="t1">
+        <Markdown text="See [SubtitlesSheet.tsx](SubtitlesSheet.tsx:14-22)." />
+      </MarkdownThreadContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "SubtitlesSheet.tsx" }));
+
+    await waitFor(() => {
+      expect(activeTab("t1")).toEqual({ kind: "file", path: "apps/mobile/components/SubtitlesSheet.tsx" });
+    });
+    expect(useWorkbench.getState().reveal["t1:apps/mobile/components/SubtitlesSheet.tsx"]).toMatchObject({ line: 14 });
+    expect(useUi.getState().focusMode).toBe("split");
+  });
+
+  it("linkifies inline code repo files and directories, skips package imports and fenced blocks, and opens QuickOpen on ambiguity", async () => {
+    const thread = makeThread("t1", { projectId: "p1", worktreePath: "/tmp/wt/t1" });
+    attachFakeStore(
+      modelWith({
+        projects: { p1: { id: "p1", title: "Demo", rootPath: "/Users/mac/dev/demo", createdAt: 1, updatedAt: 1 } },
+        threads: { t1: thread },
+      }),
+    );
+    useFiles.setState({
+      indexes: {
+        t1: {
+          loading: false,
+          data: {
+            paths: [
+              "apps/mobile/components/ExportSheet.tsx",
+              "apps/mobile/index.ts",
+              "apps/web/index.ts",
+              "modules/tide-video-editor/android/build.gradle",
+            ],
+            truncated: false,
+          },
+        },
+      },
+    });
+    useUi.setState({ view: "thread", selectedThreadId: "t1", focusMode: "thread" });
+
+    const text = [
+      "- 12 files import `expo-file-system/legacy` (+ `ExportSheet.tsx` imports `expo-media-library/legacy`).",
+      "- Untracked `modules/tide-video-editor/android/.gradle/` and ambiguous `index.ts`.",
+      "- Already linked [`ExportSheet.tsx`](apps/mobile/components/ExportSheet.tsx).",
+      "",
+      "```",
+      "ExportSheet.tsx",
+      "```",
+    ].join("\n");
+
+    const { container } = render(
+      <MarkdownThreadContext.Provider value="t1">
+        <Markdown text={text} />
+      </MarkdownThreadContext.Provider>,
+    );
+
+    // Package specifiers stay plain <code>, never links
+    expect(screen.queryByRole("link", { name: "expo-file-system/legacy" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "expo-media-library/legacy" })).toBeNull();
+
+    // Fenced code block stays plain <code> inside <pre>, never a link
+    const pre = container.querySelector("pre")!;
+    expect(pre.querySelector("a")).toBeNull();
+
+    // Nested `code` inside an explicit markdown link does not create nested <a> tags
+    expect(container.querySelector("a a")).toBeNull();
+
+    // Clicking inline `ExportSheet.tsx` opens the resolved file tab
+    const codeLink = container.querySelector<HTMLAnchorElement>("a[data-code-link][href='apps/mobile/components/ExportSheet.tsx']")!;
+    expect(codeLink).toBeTruthy();
+    fireEvent.click(codeLink);
+    await waitFor(() => {
+      expect(activeTab("t1")).toEqual({ kind: "file", path: "apps/mobile/components/ExportSheet.tsx" });
+    });
+    expect(useUi.getState().focusMode).toBe("split");
+
+    // Clicking inline `modules/tide-video-editor/android/.gradle/` reveals it in the file tree
+    useUi.setState({ focusMode: "thread" });
+    const dirLink = container.querySelector<HTMLAnchorElement>(
+      "a[data-code-link][href='modules/tide-video-editor/android/.gradle/']",
+    )!;
+    expect(dirLink).toBeTruthy();
+    fireEvent.click(dirLink);
+    await waitFor(() => {
+      expect(useUi.getState().focusMode).toBe("split");
+      expect(useWorkbench.getState().treeVisible).toBe(true);
+      expect(useFiles.getState().selected["t1"]).toBe("modules/tide-video-editor/android/.gradle");
+      expect(useFiles.getState().expanded["t1:modules/tide-video-editor/android/.gradle"]).toBe(true);
+    });
+
+    // Clicking ambiguous `index.ts` opens QuickOpen pre-filled with `index.ts`
+    const ambigLink = container.querySelector<HTMLAnchorElement>("a[data-code-link][href='index.ts']")!;
+    expect(ambigLink).toBeTruthy();
+    fireEvent.click(ambigLink);
+    await waitFor(() => {
+      expect(useWorkbench.getState().quickOpen).toBe(true);
+      expect(useWorkbench.getState().quickOpenQuery).toBe("index.ts");
+    });
+  });
+
+  it("does not navigate when clicking an inline code link while text is selected (Cite)", () => {
+    const thread = makeThread("t1", { projectId: "p1", worktreePath: "/tmp/wt/t1" });
+    attachFakeStore(modelWith({ threads: { t1: thread } }));
+    useFiles.setState({
+      indexes: { t1: { loading: false, data: { paths: ["src/ExportSheet.tsx"], truncated: false } } },
+    });
+    useUi.setState({ view: "thread", selectedThreadId: "t1", focusMode: "thread" });
+    vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "ExportSheet.tsx" } as Selection);
+
+    render(
+      <MarkdownThreadContext.Provider value="t1">
+        <Markdown text="Check `ExportSheet.tsx`." />
+      </MarkdownThreadContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "ExportSheet.tsx" }));
+    expect(threadTabs("t1").some((tab) => tab.kind === "file")).toBe(false);
+    expect(useUi.getState().focusMode).toBe("thread");
   });
 });

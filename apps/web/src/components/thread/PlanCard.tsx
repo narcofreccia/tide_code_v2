@@ -14,13 +14,22 @@ import { Button } from "../ui/Button.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Popover } from "../ui/Popover.tsx";
 import { ProviderPicker, useThreadDraft } from "./ProviderPicker.tsx";
-import { MarkdownLink, markdownUrlTransform } from "./MarkdownLink.tsx";
+import { MarkdownCode, MarkdownLink, MarkdownThreadContext, markdownUrlTransform } from "./MarkdownLink.tsx";
+import { InCodeBlock } from "./VisualBlocks.tsx";
 import markdown from "./MessageItem.module.css";
 import styles from "./Card.module.css";
 import own from "./PlanCard.module.css";
 
+function PlanPre({ children, node: _node, ...rest }: React.ComponentProps<"pre"> & { node?: unknown }) {
+  return (
+    <InCodeBlock.Provider value={true}>
+      <pre {...rest}>{children}</pre>
+    </InCodeBlock.Provider>
+  );
+}
+
 const REMARK_PLUGINS = [remarkGfm, remarkHtmlBreaks];
-const MARKDOWN_COMPONENTS = { a: MarkdownLink };
+const MARKDOWN_COMPONENTS = { pre: PlanPre, a: MarkdownLink, code: MarkdownCode };
 
 /**
  * A plan-mode result. "Implement" runs it in this thread (same worktree, planning
@@ -63,9 +72,11 @@ export const PlanCard = memo(function PlanCard({ plan, provider }: { plan: Propo
         </div>
         {showBody ? (
           <div className={markdown.markdown}>
-            <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS} urlTransform={markdownUrlTransform}>
-              {plan.markdown}
-            </ReactMarkdown>
+            <MarkdownThreadContext.Provider value={plan.threadId}>
+              <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS} urlTransform={markdownUrlTransform}>
+                {plan.markdown}
+              </ReactMarkdown>
+            </MarkdownThreadContext.Provider>
           </div>
         ) : null}
         {plan.status === "proposed" ? (

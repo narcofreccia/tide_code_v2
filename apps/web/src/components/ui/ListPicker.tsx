@@ -90,11 +90,14 @@ export function ListPicker<T>({
   after,
   empty,
   onQueryChange,
+  initialQuery = "",
 }: {
   items: readonly T[];
   itemKey: (item: T) => string;
   /** called with the raw query on every edit */
   onQueryChange?: (q: string) => void;
+  /** initial query text when the picker mounts */
+  initialQuery?: string;
   /** the string fuzzy-matched against the query (ignored when `rank` is given) */
   text?: (item: T) => string;
   rank?: (query: string, items: readonly T[]) => T[];
@@ -114,7 +117,7 @@ export function ListPicker<T>({
   /** shown instead of the list when nothing matches; null hides it */
   empty?: React.ReactNode;
 }) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [cursor, setCursor] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);

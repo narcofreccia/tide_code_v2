@@ -14,6 +14,14 @@
 .picked,
 .picked:hover { background: var(--selection); border-left-color: var(--selection-bar); }
 .needsRow { background: var(--st-needs-soft); }
+/* external file/image held over a row: dashed accent ring without shifting the 28px row */
+.row[data-file-dropping],
+.row[data-file-dropping]:hover {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+  outline: 1px dashed var(--accent);
+  outline-offset: -1px;
+}
 
 .main {
   flex: 1;

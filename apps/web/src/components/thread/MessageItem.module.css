@@ -95,6 +95,15 @@
 .markdown :global(strong) { font-weight: var(--fw-semibold); }
 .markdown :global(a) { color: var(--accent); text-decoration: none; }
 .markdown :global(a:hover) { text-decoration: underline; }
+.markdown :global(a[data-code-link]) { text-decoration: none; cursor: pointer; }
+.markdown :global(a[data-code-link] code) {
+  color: var(--accent);
+  transition: background var(--dur-fast) var(--ease);
+}
+.markdown :global(a[data-code-link]:hover code) {
+  background: var(--accent-soft);
+  text-decoration: underline;
+}
 .markdown :global(code) {
   font-family: var(--font-mono);
   font-size: var(--fs-sm);

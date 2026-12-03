@@ -1,12 +1,12 @@
 import { memo, useCallback } from "react";
-import { admitFiles, fileBytesAvailable, forgetFiles, isPastedName, pastedLabel, pendingLines, rememberFile, type DraftFile } from "../../lib/attachments.ts";
+import { fileBytesAvailable, forgetFiles, isPastedName, pastedLabel, pendingLines, type DraftFile } from "../../lib/attachments.ts";
+import { addNonImageFilesToDraft } from "../../lib/draftAttachments.ts";
 import { formatBytes } from "../../lib/images.ts";
 import { delegateMentionIds, removeDelegateMention, threadMentionIds, removeThreadMention } from "../../lib/mentions.ts";
 import { setDraft, useDrafts } from "../../state/drafts.ts";
 import { useModel } from "../../state/model.ts";
 import { useProvidersSnapshot } from "../../state/providers.ts";
 import { instanceLabel } from "../../lib/vocab.ts";
-import { showToast } from "../../state/toast.ts";
 import { Icon } from "../ui/Icon.tsx";
 import styles from "./Attachments.module.css";
 
@@ -23,16 +23,7 @@ export function useFileAttachments(threadId: string): FileAttachments {
   const files = useDrafts((s) => s.drafts[threadId]?.files ?? NONE);
 
   const add = useCallback(
-    (incoming: File[]): void => {
-      if (incoming.length === 0) return;
-      const current = useDrafts.getState().drafts[threadId]?.files ?? [];
-      const remembered = incoming.map(rememberFile);
-      const admitted = admitFiles(current, remembered);
-      const kept = new Set(admitted.files.map((f) => f.id));
-      forgetFiles(remembered.filter((f) => !kept.has(f.id)).map((f) => f.id));
-      if (admitted.refused !== undefined) showToast(admitted.refused);
-      setDraft(threadId, { files: admitted.files });
-    },
+    (incoming: File[]): void => addNonImageFilesToDraft(threadId, incoming),
     [threadId],
   );
 

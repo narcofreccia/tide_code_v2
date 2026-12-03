@@ -61,6 +61,7 @@ interface WorkbenchState {
   treeVisible: boolean;
   treeByMode: Record<TreeLayout, boolean>;
   quickOpen: boolean;
+  quickOpenQuery: string;
   /** `threadId:path` → where the next editor mount should jump */
   reveal: Record<string, RevealTarget>;
   editorStatus: EditorStatus | null;
@@ -77,6 +78,7 @@ export const useWorkbench = create<WorkbenchState>()(
       treeVisible: false,
       treeByMode: { ...DEFAULT_TREE },
       quickOpen: false,
+      quickOpenQuery: "",
       reveal: {},
       editorStatus: null,
       treeWidth: TREE_WIDTH.default,
@@ -263,8 +265,8 @@ export function useTreeVisible(): boolean {
   return useWorkbench((s) => s.treeByMode?.[layout] ?? DEFAULT_TREE[layout]);
 }
 
-export function setQuickOpen(open: boolean): void {
-  useWorkbench.setState({ quickOpen: open });
+export function setQuickOpen(open: boolean, query = ""): void {
+  useWorkbench.setState({ quickOpen: open, quickOpenQuery: open ? query : "" });
 }
 
 export function setEditorStatus(status: EditorStatus | null): void {
@@ -280,5 +282,5 @@ export function clearEditorStatus(threadId: string, path: string): void {
 }
 
 export function resetWorkbench(): void {
-  useWorkbench.setState({ tabs: {}, active: {}, treeVisible: false, treeByMode: { ...DEFAULT_TREE }, quickOpen: false, reveal: {}, editorStatus: null });
+  useWorkbench.setState({ tabs: {}, active: {}, treeVisible: false, treeByMode: { ...DEFAULT_TREE }, quickOpen: false, quickOpenQuery: "", reveal: {}, editorStatus: null });
 }

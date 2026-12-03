@@ -1,5 +1,5 @@
 import { useFileIndex } from "../../state/files.ts";
-import { openFileTab, setQuickOpen } from "../../state/workbench.ts";
+import { openFileTab, setQuickOpen, useWorkbench } from "../../state/workbench.ts";
 import { Dialog } from "../ui/Dialog.tsx";
 import { ListPicker, PickerNote } from "../ui/ListPicker.tsx";
 import { PathRow } from "../ui/PathRow.tsx";
@@ -12,6 +12,7 @@ const identity = (path: string): string => path;
 /** `⌘P`: fuzzy file picker over the thread's cached recursive listing. */
 export function QuickOpen({ threadId }: { threadId: string }) {
   const index = useFileIndex(threadId);
+  const initialQuery = useWorkbench((s) => s.quickOpenQuery);
   const paths = index.data?.paths ?? NO_PATHS;
   const indexing = index.loading && paths.length === 0;
 
@@ -21,6 +22,7 @@ export function QuickOpen({ threadId }: { threadId: string }) {
         items={paths}
         itemKey={identity}
         limit={LIMIT}
+        initialQuery={initialQuery}
         renderItem={(path) => <PathRow path={path} />}
         onPick={(path) => {
           close();

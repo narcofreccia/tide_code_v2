@@ -9,6 +9,7 @@ import { useUi } from "../../state/ui.ts";
 import { openFileTab } from "../../state/workbench.ts";
 import { cite } from "../../lib/cite.ts";
 import { Markdown } from "./Markdown.tsx";
+import { MarkdownThreadContext } from "./MarkdownLink.tsx";
 import { TAIL_WORDS, advanceScan, emptyScan, endsInOpenFence, splitStreamingTail, type StreamScan } from "./streamBlocks.ts";
 import { Button } from "../ui/Button.tsx";
 import { Popover } from "../ui/Popover.tsx";
@@ -261,7 +262,9 @@ export const MessageItem = memo(function MessageItem({ message, turn, showMeta, 
               data-streaming={streaming ? "" : undefined}
               data-tail={split === undefined ? undefined : ""}
             >
-              <Markdown text={split?.prefix ?? message.text} streaming={streaming} />
+              <MarkdownThreadContext.Provider value={message.threadId}>
+                <Markdown text={split?.prefix ?? message.text} streaming={streaming} />
+              </MarkdownThreadContext.Provider>
             </div>
             {split === undefined ? null : <StreamTail tail={split.tail} offset={split.prefix.length} shown={shown.current} />}
           </>

@@ -1,5 +1,8 @@
+import { useEffect } from "react";
 import type { Thread } from "@tide/contracts";
 import { requestDelete, unarchiveThread } from "../../lib/threadActions.ts";
+import { ensureIndex } from "../../state/files.ts";
+import { useModel } from "../../state/model.ts";
 import { Button } from "../ui/Button.tsx";
 import { BackgroundAgents } from "./BackgroundAgents.tsx";
 import { ChildRequests } from "./ChildRequests.tsx";
@@ -26,6 +29,12 @@ function ArchivedBar({ thread }: { thread: Thread }) {
 }
 
 export function ThreadView({ thread }: { thread: Thread }) {
+  const hasRoot = useModel(
+    (s) => thread.worktreePath !== undefined || s.model.projects[thread.projectId]?.rootPath !== undefined,
+  );
+  useEffect(() => {
+    if (hasRoot) ensureIndex(thread.id);
+  }, [thread.id, hasRoot]);
   return (
     <section className={styles.column} aria-label="Thread" data-thread-column>
       <ThreadHeader thread={thread} />

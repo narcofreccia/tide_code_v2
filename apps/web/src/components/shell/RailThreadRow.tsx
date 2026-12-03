@@ -1,4 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { filesOf, transferHasFiles } from "../../lib/attachments.ts";
+import { focusComposer } from "../../lib/composerFocus.ts";
+import { attachFilesToThreadDraft } from "../../lib/draftAttachments.ts";
 import { THREAD_DRAG_TYPE } from "../../lib/mentions.ts";
 import type { Thread } from "@tide/contracts";
 import { archivableFinishedChildren, archiveFinishedChildren, canMergeBack, mergeBackThread, settleThread, unsettleThread, updateThread } from "../../lib/threadActions.ts";
@@ -40,6 +43,21 @@ const ROLE_GLYPH: Record<NonNullable<Thread["role"]>, string> = {
   delegate: "↳",
   side: "⋯",
 };
+
+/** How long a dragged file/image rests on a rail row before spring-loading that thread. */
+export const DRAG_OPEN_DELAY_MS = 250;
+
+function isExternalFileDrag(transfer: DataTransfer | null): boolean {
+  if (!transfer) return false;
+  if ((transfer.types ?? []).includes(THREAD_DRAG_TYPE)) return false;
+  return transferHasFiles(transfer);
+}
+
+function openThreadForFileDrop(threadId: string): void {
+  const ui = useUi.getState();
+  ui.selectThread(threadId);
+  if (ui.focusMode === "workbench") ui.setFocusMode("split");
+}
 
 /** Rail tags stay short; the tooltip carries the full role. */
 /** delegate outcomes the rail paints as a problem */
@@ -147,6 +165,8 @@ export const RailThreadRow = memo(function RailThreadRowView({ thread, childNode
   const settled = thread.settledAt !== undefined;
   const [menu, setMenu] = useState<{ at: MenuPosition; items: MenuItem[]; label: string } | undefined>(undefined);
   const [renaming, setRenaming] = useState(false);
+  const [fileDragOver, setFileDragOver] = useState(false);
+  const dragOpenTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const rowRef = useRef<HTMLDivElement>(null);
   const low = useServerSettings((s) => s.settings.decisions.grayZone.low);
   const j = thread.judge;
@@ -191,6 +211,15 @@ export const RailThreadRow = memo(function RailThreadRowView({ thread, childNode
   const openMenu = (at: MenuPosition): void =>
     setMenu({ at, label: "Thread actions", items: threadMenu(useModel.getState().model, thread, () => setRenaming(true)) });
 
+  const clearDragOpen = (): void => {
+    if (dragOpenTimer.current !== undefined) {
+      clearTimeout(dragOpenTimer.current);
+      dragOpenTimer.current = undefined;
+    }
+  };
+
+  useEffect(() => () => clearDragOpen(), []);
+
   // `s` on the focused row: the snooze choices, anchored under the row
   useEffect(() => {
     if (!snoozeAsked) return;
@@ -216,11 +245,42 @@ export const RailThreadRow = memo(function RailThreadRowView({ thread, childNode
         data-rail-thread={thread.id}
         data-recede={recede ? "" : undefined}
         data-offline={machineOffline ? "" : undefined}
+        data-file-dropping={fileDragOver ? "" : undefined}
         draggable={!renaming}
         onDragStart={(e) => {
           // R11: dropped on the composer, it becomes an @thread context mention
           e.dataTransfer.setData(THREAD_DRAG_TYPE, thread.id);
           e.dataTransfer.effectAllowed = "copy";
+        }}
+        onDragOver={(e) => {
+          if (!isExternalFileDrag(e.dataTransfer)) return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = archived ? "none" : "copy";
+          if (!fileDragOver) setFileDragOver(true);
+          const needsOpen = !active || useUi.getState().focusMode === "workbench";
+          if (needsOpen && dragOpenTimer.current === undefined) {
+            dragOpenTimer.current = setTimeout(() => {
+              dragOpenTimer.current = undefined;
+              openThreadForFileDrop(thread.id);
+            }, DRAG_OPEN_DELAY_MS);
+          }
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+          clearDragOpen();
+          setFileDragOver(false);
+        }}
+        onDrop={(e) => {
+          clearDragOpen();
+          setFileDragOver(false);
+          if (!isExternalFileDrag(e.dataTransfer)) return;
+          e.preventDefault();
+          openThreadForFileDrop(thread.id);
+          const dropped = filesOf(e.dataTransfer);
+          if (dropped.length > 0) {
+            void attachFilesToThreadDraft(thread, dropped);
+            if (!archived) requestAnimationFrame(() => focusComposer());
+          }
         }}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -356,7 +416,7 @@ export const RailThreadRow = memo(function RailThreadRowView({ thread, childNode
           </button>
         </span>
       </div>
-      {renaming || menu ? null : <RailHoverCard thread={thread} anchor={rowRef} />}
+      {renaming || menu || fileDragOver ? null : <RailHoverCard thread={thread} anchor={rowRef} />}
       {menu ? (
         <ContextMenu position={menu.at} items={menu.items} onClose={() => setMenu(undefined)} label={menu.label} />
       ) : null}

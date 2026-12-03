@@ -105,6 +105,9 @@ function codeOf(children: React.ReactNode): { lang?: string; text: string } | un
  */
 export const OpenFence = createContext<number | undefined>(undefined);
 
+/** True inside a fenced `<pre>` code block so inline-code path linkifying stays out of blocks. */
+export const InCodeBlock = createContext(false);
+
 interface PositionedNode {
   position?: { end?: { offset?: number } };
 }
@@ -114,14 +117,28 @@ export function MarkdownPre({ children, node, ...rest }: React.ComponentProps<"p
   const openEnd = useContext(OpenFence);
   const end = (node as PositionedNode | undefined)?.position?.end?.offset;
   // a visual is drawn once its fence closes: a half-written diagram or page stays code
-  if (openEnd !== undefined && end !== undefined && end >= openEnd) return <pre {...rest}>{children}</pre>;
+  if (openEnd !== undefined && end !== undefined && end >= openEnd) {
+    return (
+      <InCodeBlock.Provider value={true}>
+        <pre {...rest}>{children}</pre>
+      </InCodeBlock.Provider>
+    );
+  }
   const code = codeOf(children);
   if (code?.lang === "html") return <HtmlPreview code={code.text.replace(/\n$/, "")} />;
   if (code?.lang === "mermaid") return <MermaidBlock code={code.text.replace(/\n$/, "")} />;
-  if (code === undefined) return <pre {...rest}>{children}</pre>;
+  if (code === undefined) {
+    return (
+      <InCodeBlock.Provider value={true}>
+        <pre {...rest}>{children}</pre>
+      </InCodeBlock.Provider>
+    );
+  }
   return (
     <div className={styles.code}>
-      <pre {...rest}>{children}</pre>
+      <InCodeBlock.Provider value={true}>
+        <pre {...rest}>{children}</pre>
+      </InCodeBlock.Provider>
       <CopyButton className={styles.codeCopy} text={code.text.replace(/\n$/, "")} label="Copy code" />
     </div>
   );
