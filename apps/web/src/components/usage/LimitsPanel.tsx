@@ -5,8 +5,6 @@ import { relativeTime, relativeUntil } from "../../lib/relativeTime.ts";
 import { instanceLabel } from "../../lib/vocab.ts";
 import { useModel } from "../../state/model.ts";
 import { loadProviders, useProvidersSnapshot, useProvidersStore } from "../../state/providers.ts";
-import { useSelectedSettings } from "../../state/serverSettings.ts";
-import { useUi } from "../../state/ui.ts";
 import { LimitedSection } from "../mission/LimitedSection.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Pill } from "../ui/Pill.tsx";
@@ -72,19 +70,10 @@ function WindowLines({ windows }: { windows: LimitWindows }) {
   );
 }
 
-/** Antigravity's limits come from a status probe the user runs with Refresh, not from turns. */
+/** Antigravity's limits come from `agy usage --json` via status / Refresh, not from turns. */
 function updatedTitle(entry: InstanceLimits, label: string, at: number): string {
-  const when = entry.provider === "antigravity" ? "updates when you press Refresh" : "updates when a turn runs in Tide";
+  const when = entry.provider === "antigravity" ? "read via agy usage (updates on Refresh)" : "updates when a turn runs in Tide";
   return `Last rate-limit event received from ${label} at ${new Date(at).toLocaleString()} (${when})`;
-}
-
-/** Opens the glass-box settings, where reading Antigravity's limits is turned on (with its warning). */
-function ReadAgyLimitsLink() {
-  return (
-    <Button variant="link" className={styles.agyLink} onClick={() => useUi.getState().openSettings("glassBox")}>
-      Read Antigravity limits…
-    </Button>
-  );
 }
 
 /**
@@ -105,8 +94,6 @@ export function LimitsPanel() {
     .map(([kind, limit]) => ({ id: kind, provider: kind as InstanceLimits["provider"], windows: { other: limit as RateLimit } }));
   const all = [...instances, ...extra];
   const quiet = providers.filter((p) => p.installed && p.loggedIn && !all.some((i) => i.id === (p.id || p.kind)));
-  const agyLimitsOn = useSelectedSettings((s) => s.settings.glassBox.antigravityLimits === true);
-  const offerAgy = !agyLimitsOn && quiet.some((p) => p.kind === "antigravity");
 
   return (
     <section className={styles.panel} aria-label="Limits">
@@ -118,7 +105,6 @@ export function LimitsPanel() {
               No limit reported yet: {quiet.map((p) => instanceLabel(providers, p.id || p.kind)).join(", ")}
             </span>
           ) : null}
-          {offerAgy && all.length > 0 ? <ReadAgyLimitsLink /> : null}
           {providers.length > 0 ? (
             <Button variant="quiet" disabled={refreshing} onClick={() => loadProviders(true)}>
               {refreshing ? "Refreshing…" : "Refresh"}
@@ -139,7 +125,6 @@ export function LimitsPanel() {
               ))}
             </ul>
           ) : null}
-          {offerAgy ? <ReadAgyLimitsLink /> : null}
         </div>
       ) : (
         <ul className={styles.limitGrid}>

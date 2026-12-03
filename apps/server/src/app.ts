@@ -181,8 +181,8 @@ export async function createApp(options: AppOptions): Promise<App> {
     }
   }
   if (bootReported) reportBoot("Starting local services… 98%");
-  // opt-in Antigravity limit windows (glassBox.antigravityLimits), read only when a status is asked for
-  const registry = new DriverRegistry({ env: { dataDir: config.dataDir, log }, extraLimits: antigravityLimits({ settings, providers: config.providers, dataDir: config.dataDir, log }) });
+  // Antigravity limit windows via official `agy usage --json` (agy >= 1.5.22), cached per status read
+  const registry = new DriverRegistry({ env: { dataDir: config.dataDir, log }, extraLimits: antigravityLimits({ providers: config.providers, dataDir: config.dataDir, log }) });
   if (options.registerDrivers) await options.registerDrivers(registry);
   else await registerBundledDrivers(registry, config.providers, log);
   // R8: user-added accounts and ACP agents (settings.providerInstances), re-synced on settings.set

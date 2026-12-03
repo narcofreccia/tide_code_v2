@@ -3,14 +3,14 @@ import { join } from "node:path";
 import type { RateLimit } from "@tide/contracts";
 import { ANTIGRAVITY_PROFILE, agentEnv, readAntigravityLimits, type ReadAntigravityLimitsOptions } from "@tide/driver-acp";
 import type { ProviderConfigs } from "../config.ts";
-import type { SettingsStore } from "../settings.ts";
 import type { ExtraLimits } from "./registry.ts";
 
 /** A `refresh` status call re-reads only a reading at least this old. */
 export const REFRESH_MIN_AGE_MS = 60_000;
+/** Cached reading lifetime for non-refresh status calls. */
+export const CACHE_TTL_MS = 5 * 60_000;
 
 export interface AntigravityLimitsDeps {
-  settings: Pick<SettingsStore, "get">;
   /** server.json `providers`: the bundled Antigravity instance's binary, env and home */
   providers: ProviderConfigs;
   dataDir: string;
@@ -24,11 +24,10 @@ function str(value: unknown): string | undefined {
 }
 
 /**
- * The registry's `extraLimits` hook for the opt-in Antigravity `/usage` reading
- * (`glassBox.antigravityLimits`). Off: never spawns and drops what it read. On: reads only on a
- * `refresh` status call (the Usage page's Refresh, or turning the setting on), at most once a
- * minute; every other status call, boot included, shows the last reading without running agy. Only the bundled instance: settings cannot add a
- * second Antigravity account.
+ * The registry's `extraLimits` hook for Antigravity limit windows via the official `agy usage --json`
+ * subcommand (agy ≥ 1.5.22). Populates on the first status call (including boot warmup), caches for
+ * `CACHE_TTL_MS`, and refreshes on explicit `refresh` calls at most once every `REFRESH_MIN_AGE_MS`.
+ * Only the bundled instance: settings cannot add a second Antigravity account.
  */
 export function antigravityLimits(deps: AntigravityLimitsDeps): ExtraLimits {
   const now = deps.now ?? (() => Date.now());
@@ -38,15 +37,12 @@ export function antigravityLimits(deps: AntigravityLimitsDeps): ExtraLimits {
 
   return async (entry, refresh) => {
     if (entry.kind !== "antigravity" || entry.id !== "antigravity") return undefined;
-    if (deps.settings.get().glassBox.antigravityLimits !== true) {
-      readings.delete(entry.id);
-      return undefined;
-    }
     const at = now();
     const last = readings.get(entry.id);
-    // only a refresh (the Usage page's button, or turning the setting on) runs agy; anything else shows the last reading
-    if (!refresh) return last?.limits;
-    if (last !== undefined && at - last.at < REFRESH_MIN_AGE_MS) return last.limits;
+    if (last !== undefined) {
+      const ttl = refresh ? REFRESH_MIN_AGE_MS : CACHE_TTL_MS;
+      if (at - last.at < ttl) return last.limits;
+    }
     const running = inflight.get(entry.id);
     if (running !== undefined) return running;
     const config = deps.providers.antigravity ?? {};
@@ -67,8 +63,7 @@ export function antigravityLimits(deps: AntigravityLimitsDeps): ExtraLimits {
         now: at,
         log: (message) => deps.log(message),
       });
-      // the setting may have been turned off while agy ran
-      if (deps.settings.get().glassBox.antigravityLimits === true) readings.set(entry.id, { at, limits });
+      readings.set(entry.id, { at, limits });
       return limits;
     })().finally(() => inflight.delete(entry.id));
     inflight.set(entry.id, work);

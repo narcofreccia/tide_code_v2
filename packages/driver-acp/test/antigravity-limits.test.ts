@@ -36,11 +36,11 @@ function mutate(change: (json: Sample) => void): string {
 
 afterEach(() => resetAntigravityLimitsLatch());
 
-describe("readAntigravityLimits (agy 1.5.20 /usage)", () => {
+describe("readAntigravityLimits (agy ≥ 1.5.22 usage --json)", () => {
   it("maps every bucket to a grouped window", async () => {
     const run = runner(SAMPLE);
     const limits = await read(run);
-    expect(run.calls).toEqual([{ command: "agy", args: [...USAGE_ARGS], cwd: "/data/agy-usage-probe" }]);
+    expect(run.calls).toEqual([{ command: "agy", args: ["usage", "--json"], cwd: "/data/agy-usage-probe" }]);
     expect(limits).toHaveLength(4);
     expect(limits[0]).toEqual({ status: "ok", remainingPct: 100, resetsAt: Date.parse("2026-12-08T09:49:10Z"), note: "Gemini Models · Weekly Limit Remaining", window: "weekly", windowMins: 10_080, group: "Gemini Models", at: NOW });
     expect(limits[1]).toMatchObject({ window: "session", windowMins: 300, group: "Gemini Models", note: "Gemini Models · Five Hour Limit Remaining" });

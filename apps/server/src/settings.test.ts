@@ -22,16 +22,14 @@ describe("SettingsStore", () => {
     expect(again.set({ decisions: { apiKey: "" } }).decisions.hasKey).toBe(false);
     expect(again.decisionsApiKey()).toBeUndefined();
   });
-  it("antigravityLimits is off until set, merges field by field and survives a reload", () => {
+  it("glassBox merges field by field, ignores legacy antigravityLimits on disk, and survives a reload", () => {
     const path = join(mkdtempSync(join(tmpdir(), "tide-settings-")), "settings.json");
+    writeFileSync(path, JSON.stringify({ glassBox: { limitsInStatusBar: false, antigravityLimits: true } }));
     const store = new SettingsStore({ path });
-    expect(store.get().glassBox.antigravityLimits).toBeUndefined();
-    store.set({ glassBox: { antigravityLimits: true } });
+    expect(store.get().glassBox).toEqual({ limitsInStatusBar: false, readHarnessLogs: true });
     store.set({ glassBox: { readHarnessLogs: false } });
-    expect(store.get().glassBox).toEqual({ limitsInStatusBar: true, readHarnessLogs: false, antigravityLimits: true });
-    expect(new SettingsStore({ path }).get().glassBox.antigravityLimits).toBe(true);
-    store.set({ glassBox: { antigravityLimits: false } });
-    expect(new SettingsStore({ path }).get().glassBox.antigravityLimits).toBe(false);
+    expect(store.get().glassBox).toEqual({ limitsInStatusBar: false, readHarnessLogs: false });
+    expect(new SettingsStore({ path }).get().glassBox).toEqual({ limitsInStatusBar: false, readHarnessLogs: false });
   });
 
   it("round-trips continueAfterRestart", () => {

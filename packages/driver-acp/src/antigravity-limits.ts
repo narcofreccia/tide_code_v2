@@ -3,17 +3,15 @@ import { nodeSpawn } from "./spawn.ts";
 import type { SpawnLike } from "./types.ts";
 
 /**
- * Opt-in Antigravity limit windows: `agy -p /usage --output-format json` prints the quota groups
- * (each with a 5-hour and a weekly bucket) without running a model turn (agy 1.5.20). This runs
- * agy outside ACP, which Google asked outside tools not to do, so the server calls it only when
- * the user turned `glassBox.antigravityLimits` on.
+ * Antigravity limit windows via the official `agy usage --json` subcommand (agy ≥ 1.5.22).
+ * Prints the quota groups (each with a 5-hour and a weekly bucket) without running a model turn.
  *
- * Safety latch: an agy that treats `/usage` as a prompt would bill the user on every read. Any
- * answer that is not the `/usage` shape, or shows a model turn ran, turns the reader off for
- * the rest of the process.
+ * Safety latch: any answer that is not the `usage` shape (for example an older `agy < 1.5.22`
+ * that does not recognise the `usage` subcommand) or reports a model turn turns the reader off
+ * for the rest of the process so it never retries a broken CLI.
  */
 
-export const USAGE_ARGS = ["-p", "/usage", "--output-format", "json", "--print-timeout", "20s"] as const;
+export const USAGE_ARGS = ["usage", "--json"] as const;
 const HARD_KILL_MS = 25_000;
 const MAX_OUTPUT = 256 * 1024;
 
@@ -160,7 +158,7 @@ export function spawnRunner(spawn: SpawnLike): UsageRunner {
         } catch {
           // already gone
         }
-        finish(new Error(`timeout: ${command} -p /usage ran past ${options.timeoutMs} ms`));
+        finish(new Error(`timeout: ${command} usage --json ran past ${options.timeoutMs} ms`));
       }, options.timeoutMs);
       // settle once the process exited and its stdout is drained, in whichever order they come
       const maybeDone = (): void => {

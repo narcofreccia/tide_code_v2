@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ProviderStatusDto, RateLimit } from "@tide/contracts";
 import { LimitsPanel } from "./LimitsPanel.tsx";
 import { attachFakeStore, modelWith, resetUi } from "../../testHarness.ts";
 import { placeholderStatus, setProvidersForTest } from "../../state/providers.ts";
-import { defaultUserSettings, useServerSettings } from "../../state/serverSettings.ts";
-import { useUi } from "../../state/ui.ts";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
 
@@ -18,7 +16,6 @@ afterEach(() => {
   cleanup();
   resetUi();
   vi.useRealTimers();
-  useServerSettings.setState({ settings: defaultUserSettings() });
 });
 
 const at = NOW - 60_000;
@@ -57,24 +54,13 @@ describe("LimitsPanel", () => {
     // pools keep the order the harness reported them in
     const names = screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
     expect(names).toEqual(["Gemini Models", "Claude and GPT models"]);
-    expect(screen.getByText(/^updated/).getAttribute("title")).toMatch(/updates when you press Refresh/);
+    expect(screen.getByText(/^updated/).getAttribute("title")).toMatch(/read via agy usage/);
   });
 
-  it("offers to turn on Antigravity limits from the quiet list when the setting is off", () => {
+  it("does not show any legacy opt-in link when Antigravity has not reported yet", () => {
     attachFakeStore(modelWith({}));
     setProvidersForTest([agy()]);
     render(<LimitsPanel />);
-    fireEvent.click(screen.getByRole("button", { name: "Read Antigravity limits…" }));
-    expect(useUi.getState().view).toBe("settings");
-    expect(useUi.getState().settingsSection).toBe("glassBox");
-  });
-
-  it("does not offer it when the setting is already on", () => {
-    attachFakeStore(modelWith({}));
-    setProvidersForTest([agy()]);
-    const base = defaultUserSettings();
-    useServerSettings.setState({ settings: { ...base, glassBox: { ...base.glassBox, antigravityLimits: true } } });
-    render(<LimitsPanel />);
-    expect(screen.queryByRole("button", { name: "Read Antigravity limits…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Read Antigravity limits/ })).toBeNull();
   });
 });

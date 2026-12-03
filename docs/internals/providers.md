@@ -724,20 +724,15 @@ the Limited list like Claude and Codex. The notice stays visible as the assistan
 can fail `session/prompt` with a quota error instead; that is treated the same way. The generic
 ACP driver does not do this.
 
-Limit windows are opt-in, behind `glassBox.antigravityLimits` (off by default). When on, the
-provider status runs `agy -p /usage --output-format json --print-timeout 20s` in
+Limit windows come from the official `agy usage --json` subcommand (added in agy 1.5.22), run in
 `<dataDir>/agy-usage-probe` (`antigravity-limits.ts`, wired by `provider/antigravityLimits.ts`).
 It answers without a model turn: groups ("Gemini Models", "Claude and GPT models"), each with a
 5-hour and a weekly bucket. Each bucket becomes a `RateLimit` with `group` set; a grouped reading
-never becomes the instance gauge in `ReadModel.limits`. It is read only on a refresh status call
-(the Usage page's Refresh, or turning the setting on), at most once a minute; every other status
-call, boot included, shows the last reading. If the
-output is not the `/usage` shape, or shows a model turn ran (`num_turns > 0`, tokens spent,
-another command), the reader turns itself off until the server restarts, so an agy that treats
-`/usage` as a prompt cannot bill the user on every read. It is opt-in because it runs agy outside
-ACP, Google asked outside tools not to read usage, and Orca made the same reading opt-in on
-2026-12-01. T3 reads limits from a Google-internal endpoint with the OAuth refresh token; Tide
-does not.
+never becomes the instance gauge in `ReadModel.limits`. It populates on the first status call (boot
+warmup included), caches for 5 minutes, and refreshes on explicit `refresh` calls at most once a
+minute. If the output is not the `usage` JSON shape (for example an older `agy < 1.5.22` without
+the `usage` subcommand) or shows a model turn ran (`num_turns > 0`, tokens spent, another command),
+the reader latches off until the server restarts.
 
 ## W1 linked repos — how each harness scopes a secondary directory
 

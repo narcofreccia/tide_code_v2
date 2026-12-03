@@ -59,7 +59,7 @@ export interface RegistryOptions {
   /** builds user instances (settings.providerInstances); without it `syncInstances` is a no-op */
   factory?: InstanceFactory;
   /**
-   * Limit windows read outside the driver (the opt-in Antigravity `/usage` reading), merged into
+   * Limit windows read outside the driver (Antigravity `agy usage --json`), merged into
    * the DTO on every status answer, cached or not. Asked only for installed, signed-in instances;
    * the hook owns its own rate limiting.
    */
