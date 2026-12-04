@@ -153,9 +153,9 @@ describe("RailThreadRow external file drag-over & drop", () => {
     await waitFor(() => {
       expect(getDraft("t2")?.images).toHaveLength(1);
       expect(getDraft("t2")?.files).toHaveLength(1);
+      expect(screen.getByLabelText("Attached images")).toBeDefined();
+      expect(screen.getByLabelText("Attached files").textContent).toContain("notes.pdf");
     });
-    expect(screen.getByLabelText("Attached images")).toBeDefined();
-    expect(screen.getByLabelText("Attached files").textContent).toContain("notes.pdf");
   });
 
   it("prevents browser navigation and toasts when dropping a file on an archived thread", async () => {
