@@ -82,6 +82,8 @@ export interface OpencodeApi {
   prompt(input: { sessionId: string; text: string; files?: PromptFile[]; skills?: SkillAttachment[]; delivery?: "steer" | "queue" }): Promise<{ id?: string } | undefined>;
   /** `POST /api/session/:id/command {name, text}` — runs a custom command (`text` = its arguments) */
   runCommand(input: { sessionId: string; name: string; text: string; files?: PromptFile[] }): Promise<void>;
+  /** `GET /api/session/active` — ids of the sessions with an execution running in this server */
+  activeSessions(): Promise<string[]>;
   /** `GET /api/command?location[directory]=` */
   commands(input: { directory: string }): Promise<WireCommand[]>;
   /** `GET /api/skill?location[directory]=` */

@@ -191,6 +191,8 @@ export class OpencodeNormalizer {
   #error: string | undefined;
   #interrupted = false;
   #settled = false;
+  #executionStarted = false;
+  #awaitingStart = false;
   unknownCount = 0;
 
   constructor(options: NormalizerOptions) {
@@ -200,6 +202,28 @@ export class OpencodeNormalizer {
   /** Marks the turn as user-interrupted so a failure caused by the abort settles as `interrupted`. */
   markInterrupted(): void {
     this.#interrupted = true;
+  }
+
+  /**
+   * An earlier command ended unconfirmed and nothing is running now: a terminal event ahead of
+   * this turn's own `session.execution.started` is that command's, arriving late.
+   */
+  awaitStart(): void {
+    this.#awaitingStart = true;
+  }
+
+  /** Whether this turn's session started an execution. */
+  get executionStarted(): boolean {
+    return this.#executionStarted;
+  }
+
+  get settled(): boolean {
+    return this.#settled;
+  }
+
+  /** Ends a turn that has no execution to end it; idempotent. */
+  finish(): NormalizedEvent[] {
+    return this.#settle(this.#interrupted ? "interrupted" : "completed");
   }
 
   /** The cumulative usage last seen (the next turn's baseline). */
@@ -234,6 +258,8 @@ export class OpencodeNormalizer {
       return child ? this.#childEvent(sessionId, child, e) : [];
     }
     const main = { session: sessionId };
+    if (e.type === "session.execution.started") this.#executionStarted = true;
+    else if (this.#awaitingStart && !this.#executionStarted && !this.#interrupted && e.type.startsWith("session.execution.")) return [];
     switch (e.type) {
       case "session.text.delta":
         return this.#text(e as EventOf<"session.text.delta">);
@@ -375,10 +401,10 @@ export class OpencodeNormalizer {
     };
   }
 
-  /** Ends the turn from outside the stream (the stream died); idempotent. */
+  /** Ends the turn from outside the stream (the stream died, a check failed); idempotent. */
   abort(reason: string): NormalizedEvent[] {
     this.#error = reason;
-    return this.#settle("error");
+    return this.#settle(this.#interrupted ? "interrupted" : "error");
   }
 
   #passthrough(scope: Scope, event: OpencodeEvent): NormalizedEvent[] {

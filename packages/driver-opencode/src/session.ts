@@ -14,6 +14,7 @@ import { OpencodeNormalizer, ZERO_TOKENS } from "./normalize.ts";
 import { grantCovers, replyFor, sessionRuleset, userRules, type SessionGrant } from "./permissions.ts";
 import { rollbackTarget } from "./turns.ts";
 import type { OpencodeApi, PromptFile } from "./types.ts";
+import { CHECK_TIMEOUT_MS, commandOutcome, isActive, newestMessage, UNCONFIRMED_COMMAND } from "./reconcile.ts";
 import { routeSlash, type SlashCatalog, type SlashRoute } from "./slash.ts";
 import type { EventOf, FormValue, ModelRef, OpencodeEvent, PermissionRule, WireConfigEntry, WireForm, WireTokens } from "./wire.ts";
 
@@ -43,6 +44,8 @@ export interface SessionDeps {
   /** one-line info rows for the first turn (Tide's MCP server did not register) */
   notices?: string[];
   onClosed?: (session: OpencodeSession) => void;
+  /** per status/history read after a native command (default `CHECK_TIMEOUT_MS`) */
+  checkTimeoutMs?: number;
 }
 
 function promptFiles(input: TurnInput): PromptFile[] {
@@ -82,6 +85,10 @@ export class OpencodeSession implements ProviderSession {
   /** per send of this process: the admitted user message id, undefined when it was refused */
   #turns: (string | undefined)[] = [];
   #notices: string[];
+  /** a command ended unconfirmed: its execution events may still arrive */
+  #unsettled = false;
+  /** steers sent during the running turn that the server has not refused */
+  #steers: Promise<boolean>[] = [];
 
   constructor(env: DriverEnv, options: OpenSessionOptions, deps: SessionDeps, sessionId: string) {
     this.#env = env;
@@ -109,6 +116,7 @@ export class OpencodeSession implements ProviderSession {
     if (this.#closed) throw new Error("opencode session is closed");
     if (this.#turnActive) throw new Error("busy: a turn is already running on this opencode session");
     this.#turnActive = true;
+    this.#steers = [];
     const mailbox = new AsyncQueue<NormalizedEvent>();
     this.#mailbox = mailbox;
     this.#normalizer = new OpencodeNormalizer({
@@ -148,15 +156,20 @@ export class OpencodeSession implements ProviderSession {
       await this.#deps.hub.ensure();
       const files = promptFiles(input);
       const route = await this.#route(input.text);
-      const admitted =
-        route.kind === "command"
-          ? await this.#deps.api.runCommand({ sessionId: this.nativeSessionId, name: route.name, text: route.text, ...(files.length > 0 ? { files } : {}) }).then(() => undefined)
-          : await this.#deps.api.prompt({
-              sessionId: this.nativeSessionId,
-              text: route.text,
-              ...(files.length > 0 ? { files } : {}),
-              ...(route.kind === "skill" ? { skills: [route.skill] } : {}),
-            });
+      if (this.#unsettled) {
+        // still running: this input joins it, and its end is this turn's. Idle: wait for ours.
+        if (!(await isActive(this.#deps.api, this.nativeSessionId, this.#checkTimeout))) this.#normalizer?.awaitStart();
+      }
+      if (route.kind === "command") {
+        await this.#command(mailbox, { name: route.name, text: route.text, ...(files.length > 0 ? { files } : {}) });
+        return;
+      }
+      const admitted = await this.#deps.api.prompt({
+        sessionId: this.nativeSessionId,
+        text: route.text,
+        ...(files.length > 0 ? { files } : {}),
+        ...(route.kind === "skill" ? { skills: [route.skill] } : {}),
+      });
       // without an id this process can't tell its turns apart; rollback then reads the session
       if (admitted?.id === undefined) this.#turns = [];
       else this.#turns.push(admitted.id);
@@ -164,6 +177,46 @@ export class OpencodeSession implements ProviderSession {
       this.#turns.push(undefined);
       this.#push(this.#normalizer?.abort(error instanceof Error ? error.message : String(error)) ?? []);
       mailbox.close();
+    }
+  }
+
+  get #checkTimeout(): number {
+    return this.#deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS;
+  }
+
+  /** Runs a native command, then ends the turn here if no execution will (see `reconcile.ts`). */
+  async #command(mailbox: AsyncQueue<NormalizedEvent>, command: { name: string; text: string; files?: PromptFile[] }): Promise<void> {
+    const { api } = this.#deps;
+    const sessionId = this.nativeSessionId;
+    const normalizer = this.#normalizer;
+    const before = await newestMessage(api, sessionId, this.#checkTimeout).then(
+      (message) => message?.id ?? null,
+      () => undefined,
+    );
+    await api.runCommand({ sessionId, ...command });
+    const recorded = this.#turns;
+    // a command answers without a message id
+    this.#turns = [];
+    /** the stream owns the turn's end (or already delivered it) */
+    const owned = (): boolean => this.#mailbox !== mailbox || !normalizer || normalizer.settled || normalizer.executionStarted;
+    if (owned()) return;
+    let outcome: "running" | "none" | "unknown";
+    try {
+      outcome = await commandOutcome(api, sessionId, before, this.#checkTimeout);
+    } catch (error) {
+      this.#env.log(`[opencode] could not check command /${command.name}: ${error instanceof Error ? error.message : String(error)}`);
+      outcome = "unknown";
+    }
+    // an accepted steer runs an execution, whose end is then the turn's
+    const steered = (await Promise.all(this.#steers)).includes(true);
+    if (owned() || steered || outcome === "running") return;
+    if (outcome === "none") {
+      // nothing reached the model, so rollback has nothing to drop for this turn
+      this.#turns = [...recorded, undefined];
+      this.#push(normalizer!.finish());
+    } else {
+      this.#unsettled = true;
+      this.#push(normalizer!.abort(UNCONFIRMED_COMMAND));
     }
   }
 
@@ -225,7 +278,10 @@ export class OpencodeSession implements ProviderSession {
       }
       this.#pending.set(asked.id, { action: asked.action, resources: asked.resources, save: asked.save ?? [], sessionId: origin });
     }
-    this.#push(normalizer?.next(event) ?? []);
+    const events = normalizer?.next(event) ?? [];
+    // this turn saw its own execution through, so nothing older is outstanding
+    if (normalizer?.executionStarted && normalizer.settled) this.#unsettled = false;
+    this.#push(events);
   }
 
   /** The hub's stream died (server gone): the running turn can never settle on its own. */
@@ -325,7 +381,14 @@ export class OpencodeSession implements ProviderSession {
     if (this.#closed) throw new Error("opencode session is closed");
     if (!this.#turnActive) throw new Error("no turn is running on this opencode session");
     const files = promptFiles(input);
-    await this.#deps.api.prompt({ sessionId: this.nativeSessionId, text: input.text, delivery: "steer", ...(files.length > 0 ? { files } : {}) });
+    const sent = this.#deps.api.prompt({ sessionId: this.nativeSessionId, text: input.text, delivery: "steer", ...(files.length > 0 ? { files } : {}) });
+    this.#steers.push(
+      sent.then(
+        () => true,
+        () => false,
+      ),
+    );
+    await sent;
   }
 
   /**

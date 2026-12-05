@@ -31,6 +31,15 @@ export class FakeOpencodeApi implements OpencodeApi {
   commandList: WireCommand[] = [];
   skillList: WireSkill[] = [];
   commandsError: Error | undefined;
+  /** false = a native command that never starts an execution (no events, no history) */
+  commandStartsExecution = true;
+  /** sessions `GET /api/session/active` reports */
+  readonly active = new Set<string>();
+  activeError: Error | undefined;
+  messagesError: Error | undefined;
+  /** runs while the status check is in flight (to race it against events or steers) */
+  onActiveCheck: (() => Promise<void> | void) | undefined;
+  activeChecks = 0;
   /** the session's messages, oldest first; prompts append `user`, `succeeded()` appends `idle` */
   messageLog: WireMessage[] = [];
   /** answer prompts without the admitted message (an older server) */
@@ -122,7 +131,16 @@ export class FakeOpencodeApi implements OpencodeApi {
 
   async runCommand(input: { sessionId: string; name: string; text: string }): Promise<void> {
     this.commandRuns.push({ sessionId: input.sessionId, name: input.name, text: input.text });
+    if (!this.commandStartsExecution) return;
     this.messageLog.push({ id: `msg_u${++this.#messageSeq}`, type: "user" });
+    this.active.add(input.sessionId);
+  }
+
+  async activeSessions(): Promise<string[]> {
+    this.activeChecks++;
+    await this.onActiveCheck?.();
+    if (this.activeError) throw this.activeError;
+    return [...this.active];
   }
 
   async commands(): Promise<WireCommand[]> {
@@ -136,6 +154,7 @@ export class FakeOpencodeApi implements OpencodeApi {
 
   /** Newest first; the cursor is the index to continue from. */
   async messages(input: { sessionId: string; limit: number; cursor?: string }): Promise<{ data: WireMessage[]; cursor?: { next?: string | null } }> {
+    if (this.messagesError) throw this.messagesError;
     const newest = [...this.messageLog].reverse();
     const start = input.cursor === undefined ? 0 : Number(input.cursor);
     const data = newest.slice(start, start + input.limit);
@@ -293,6 +312,7 @@ export class FakeOpencodeApi implements OpencodeApi {
   }
 
   succeeded(): void {
+    this.active.delete(this.sessionId);
     this.messageLog.push({ id: `msg_i${++this.#messageSeq}`, type: "idle" });
     this.emit("session.execution.succeeded", {});
   }

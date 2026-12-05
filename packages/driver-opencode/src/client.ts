@@ -109,6 +109,10 @@ export class HttpOpencodeApi implements OpencodeApi {
     });
   }
 
+  async activeSessions(): Promise<string[]> {
+    return Object.keys(await this.#data<Record<string, unknown>>("GET", "/api/session/active"));
+  }
+
   commands(input: { directory: string }): Promise<WireCommand[]> {
     return this.#data("GET", `/api/command?${located(input.directory)}`);
   }
