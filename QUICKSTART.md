@@ -85,7 +85,8 @@ see "Encrypting the connection" in `docs/internals/remote.md`.
 2. **Start a thread.** `⌘N` or the project card's "New thread". Choose the harness, model,
    and mode. Keep **worktree** on. For a first run use mode `auto-accept-edits`: edits are
    automatic, every shell command asks.
-3. **Talk.** Type in the composer, `⌘↵` sends. A message typed while the agent runs is
+3. **Talk.** Type in the composer and press `⌘↵` to send. With the file or slash-command picker open,
+   Enter or Tab selects the highlighted item. Shift+Enter inserts a newline. A message typed while the agent runs is
    steered into the running turn (or queued; see §4). Approvals and questions show up as cards in the thread and in the **Inbox** on
    Mission Control (`⌘0`).
 4. **Review.** The Workbench (`⌘2` split view) opens on **Changes**: per-turn diff, file list,
