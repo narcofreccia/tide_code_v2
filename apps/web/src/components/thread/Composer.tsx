@@ -52,6 +52,7 @@ export function Composer({ thread, scope = "main" }: { thread: Thread; scope?: C
   const [mention, setMention] = useState<{ start: number; query: string; caret: number } | undefined>(undefined);
   const [cursor, setCursor] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
   const root = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const attachments = useAttachments();
@@ -81,6 +82,8 @@ export function Composer({ thread, scope = "main" }: { thread: Thread; scope?: C
     onSent: () => {
       draft.clear();
       attachments.clear();
+      setMention(undefined);
+      slash.close();
     },
   });
 
@@ -112,8 +115,10 @@ export function Composer({ thread, scope = "main" }: { thread: Thread; scope?: C
       return true;
     }
     armFreshSession(thread.id);
-    if (clear.rest === "") setText("");
-    else await sendNow(args[0], args[1], { text: clear.rest, fresh: true });
+    if (clear.rest === "") {
+      setText("");
+      slash.close();
+    } else await sendNow(args[0], args[1], { text: clear.rest, fresh: true });
     return true;
   };
 
@@ -181,11 +186,18 @@ export function Composer({ thread, scope = "main" }: { thread: Thread; scope?: C
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    // Some IMEs report the commit key as 229 even when isComposing is false.
+    if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+      // Leave native editing alone and keep Escape away from the turn interrupt handler.
+      e.stopPropagation();
+      return;
+    }
+    if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return onDefaultKey(e);
+
     if (mention && matches.items.length > 0) {
       if (e.key === "ArrowDown") setCursor((v) => Math.min(matches.items.length - 1, v + 1));
       else if (e.key === "ArrowUp") setCursor((v) => Math.max(0, v - 1));
-      else if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) pick(matches.items[cursor]);
-      else if (e.key === "Tab") pick(matches.items[cursor]);
+      else if (e.key === "Enter" || e.key === "Tab") pick(matches.items[cursor]);
       else if (e.key === "Escape") setMention(undefined);
       else return onDefaultKey(e);
       e.preventDefault();
@@ -195,7 +207,7 @@ export function Composer({ thread, scope = "main" }: { thread: Thread; scope?: C
       const count = slash.matches.length;
       if (e.key === "ArrowDown") setCursor((v) => Math.min(count - 1, v + 1));
       else if (e.key === "ArrowUp") setCursor((v) => Math.max(0, v - 1));
-      else if ((e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey) || e.key === "Tab") {
+      else if (e.key === "Enter" || e.key === "Tab") {
         const command = slash.matches[Math.min(cursor, count - 1)];
         if (command) pickCommand(command);
       } else if (e.key === "Escape") slash.close();
@@ -212,7 +224,7 @@ export function Composer({ thread, scope = "main" }: { thread: Thread; scope?: C
       e.preventDefault();
       return;
     }
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    if (e.key !== "Enter") return;
     // ↵ / ⌘↵ send and stay (running: in the selected follow-up mode); ⇧↵ newline;
     // ⌥↵ the other follow-up mode; ⌘⇧↵ send and go back to Mission Control.
     if (e.shiftKey && !(e.metaKey || e.ctrlKey)) return;
@@ -269,6 +281,15 @@ export function Composer({ thread, scope = "main" }: { thread: Thread; scope?: C
         placeholder={listsCommands ? "Ask the agent… (@ to mention a file, / for commands)" : "Ask the agent… (@ to mention a file)"}
         rows={rows}
         value={text}
+        // React's textarea types do not yet include WebKit's inline prediction attribute.
+        {...{ writingsuggestions: "false" }}
+        autoCorrect="off"
+        onCompositionStart={() => {
+          composing.current = true;
+        }}
+        onCompositionEnd={() => {
+          composing.current = false;
+        }}
         onChange={(e) => sync(e.target.value, e.target.selectionStart ?? e.target.value.length)}
         onClick={(e) => {
           const element = e.currentTarget;
