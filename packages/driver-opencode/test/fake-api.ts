@@ -73,6 +73,8 @@ export class FakeOpencodeApi implements OpencodeApi {
   subscribes = 0;
   sessionId = "ses_fake";
   promptError: Error | undefined;
+  /** runs before the prompt is admitted */
+  onPrompt: (() => Promise<void> | void) | undefined;
   switchError: Error | undefined;
   existing: Partial<WireSession> = {};
   configEntries: WireConfigEntry[] = [];
@@ -122,9 +124,10 @@ export class FakeOpencodeApi implements OpencodeApi {
   }
 
   async prompt(input: { sessionId: string; text: string; files?: PromptFile[]; skills?: SkillAttachment[]; delivery?: "steer" | "queue" }): Promise<{ id?: string } | undefined> {
+    const id = `msg_u${++this.#messageSeq}`;
+    await this.onPrompt?.();
     if (this.promptError) throw this.promptError;
     this.prompts.push(input);
-    const id = `msg_u${++this.#messageSeq}`;
     this.messageLog.push({ id, type: "user" });
     return this.promptWithoutId ? {} : { id };
   }
@@ -309,6 +312,10 @@ export class FakeOpencodeApi implements OpencodeApi {
 
   usage(tokens: WireTokens, cost = 0): void {
     this.emit("session.usage.updated", { cost, tokens });
+  }
+
+  inbox(step: "enqueued" | "delivered", inboxID: string): void {
+    this.emit(`session.inbox.${step}`, { inboxID });
   }
 
   succeeded(): void {

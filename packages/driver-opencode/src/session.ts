@@ -10,11 +10,12 @@ import type {
 } from "@tide/contracts";
 import { AsyncQueue } from "./async-queue.ts";
 import { eventSessionId, type EventHub } from "./hub.ts";
+import { TurnFence } from "./fence.ts";
 import { OpencodeNormalizer, ZERO_TOKENS } from "./normalize.ts";
 import { grantCovers, replyFor, sessionRuleset, userRules, type SessionGrant } from "./permissions.ts";
 import { rollbackTarget } from "./turns.ts";
 import type { OpencodeApi, PromptFile } from "./types.ts";
-import { CHECK_TIMEOUT_MS, commandOutcome, isActive, newestMessage, UNCONFIRMED_COMMAND } from "./reconcile.ts";
+import { CHECK_TIMEOUT_MS, commandOutcome, newestMessage, UNCONFIRMED_COMMAND } from "./reconcile.ts";
 import { routeSlash, type SlashCatalog, type SlashRoute } from "./slash.ts";
 import type { EventOf, FormValue, ModelRef, OpencodeEvent, PermissionRule, WireConfigEntry, WireForm, WireTokens } from "./wire.ts";
 
@@ -87,6 +88,8 @@ export class OpencodeSession implements ProviderSession {
   #notices: string[];
   /** a command ended unconfirmed: its execution events may still arrive */
   #unsettled = false;
+  /** set for a turn that follows an unconfirmed command */
+  #fence: TurnFence | undefined;
   /** steers sent during the running turn that the server has not refused */
   #steers: Promise<boolean>[] = [];
 
@@ -119,6 +122,7 @@ export class OpencodeSession implements ProviderSession {
     this.#steers = [];
     const mailbox = new AsyncQueue<NormalizedEvent>();
     this.#mailbox = mailbox;
+    this.#fence = this.#unsettled ? new TurnFence() : undefined;
     this.#normalizer = new OpencodeNormalizer({
       sessionId: this.nativeSessionId,
       directory: this.#options.cwd,
@@ -129,6 +133,7 @@ export class OpencodeSession implements ProviderSession {
       },
       onChildSession: (childId, parentId, created) => this.#followChild(childId, parentId, created),
     });
+    if (this.#fence) this.#normalizer.fence(this.#fence);
     const self = this;
     async function* stream(): AsyncGenerator<NormalizedEvent, void> {
       const pump = self.#pump(mailbox, input);
@@ -151,19 +156,19 @@ export class OpencodeSession implements ProviderSession {
   }
 
   async #pump(mailbox: AsyncQueue<NormalizedEvent>, input: TurnInput): Promise<void> {
+    // a late failure belongs to this turn only, even if the next one has begun
+    const normalizer = this.#normalizer;
+    const fence = this.#fence;
     try {
       // Subscribe before prompting: the stream is the only place a turn's events appear.
       await this.#deps.hub.ensure();
       const files = promptFiles(input);
       const route = await this.#route(input.text);
-      if (this.#unsettled) {
-        // still running: this input joins it, and its end is this turn's. Idle: wait for ours.
-        if (!(await isActive(this.#deps.api, this.nativeSessionId, this.#checkTimeout))) this.#normalizer?.awaitStart();
-      }
       if (route.kind === "command") {
         await this.#command(mailbox, { name: route.name, text: route.text, ...(files.length > 0 ? { files } : {}) });
         return;
       }
+      fence?.sending();
       const admitted = await this.#deps.api.prompt({
         sessionId: this.nativeSessionId,
         text: route.text,
@@ -173,9 +178,11 @@ export class OpencodeSession implements ProviderSession {
       // without an id this process can't tell its turns apart; rollback then reads the session
       if (admitted?.id === undefined) this.#turns = [];
       else this.#turns.push(admitted.id);
+      const end = fence?.admit(admitted?.id);
+      if (end && this.#mailbox === mailbox) this.#onEvent(end);
     } catch (error) {
       this.#turns.push(undefined);
-      this.#push(this.#normalizer?.abort(error instanceof Error ? error.message : String(error)) ?? []);
+      if (this.#mailbox === mailbox) this.#push(normalizer?.abort(error instanceof Error ? error.message : String(error)) ?? []);
       mailbox.close();
     }
   }
@@ -189,10 +196,13 @@ export class OpencodeSession implements ProviderSession {
     const { api } = this.#deps;
     const sessionId = this.nativeSessionId;
     const normalizer = this.#normalizer;
+    const fence = this.#fence;
     const before = await newestMessage(api, sessionId, this.#checkTimeout).then(
       (message) => message?.id ?? null,
       () => undefined,
     );
+    fence?.sending();
+    fence?.admit(undefined);
     await api.runCommand({ sessionId, ...command });
     const recorded = this.#turns;
     // a command answers without a message id
@@ -209,7 +219,8 @@ export class OpencodeSession implements ProviderSession {
     }
     // an accepted steer runs an execution, whose end is then the turn's
     const steered = (await Promise.all(this.#steers)).includes(true);
-    if (owned() || steered || outcome === "running") return;
+    // fenced, "running" may be the earlier command's execution: with nothing of ours enqueued, don't wait on it
+    if (owned() || steered || (outcome === "running" && !fence)) return;
     if (outcome === "none") {
       // nothing reached the model, so rollback has nothing to drop for this turn
       this.#turns = [...recorded, undefined];
@@ -423,7 +434,9 @@ export class OpencodeSession implements ProviderSession {
    * Every child followed in this turn is therefore interrupted as well; an idle one ignores it.
    */
   async interrupt(): Promise<void> {
-    this.#normalizer?.markInterrupted();
+    const normalizer = this.#normalizer;
+    const fence = this.#fence;
+    normalizer?.markInterrupted();
     const sessions = [this.nativeSessionId, ...this.#children.keys()];
     await Promise.all(
       sessions.map(async (sessionId) => {
@@ -434,6 +447,8 @@ export class OpencodeSession implements ProviderSession {
         }
       }),
     );
+    // nothing of ours is executing, so the server may have no end to send
+    if (fence && !fence.owned && this.#normalizer === normalizer) this.#push(normalizer?.finish() ?? []);
   }
 
   async close(): Promise<void> {

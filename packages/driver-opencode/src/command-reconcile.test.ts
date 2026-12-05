@@ -146,11 +146,117 @@ describe("after an unconfirmed command", () => {
     return h;
   }
 
-  it("ignores the command's late terminal event during the next turn", async () => {
+  /** the old command's execution: start, a failed step, and a failed end */
+  const stalePair = (api: FakeOpencodeApi): void => {
+    api.emit("session.execution.started", {});
+    api.emit("session.step.failed", { error: { type: "provider", message: "stale step" } });
+    api.emit("session.execution.failed", { error: { type: "provider", message: "stale" } });
+  };
+  /** what core publishes for the first prompt of the next turn (`msg_u1`) */
+  const own = (api: FakeOpencodeApi): void => {
+    api.inbox("enqueued", "msg_u1");
+    api.emit("session.execution.started", {});
+    api.inbox("delivered", "msg_u1");
+  };
+
+  it("ignores a stale start/end pair that arrives before the input is admitted", async () => {
+    const { session, api } = await unconfirmed();
+    api.onPrompt = async () => {
+      stalePair(api);
+      await settle();
+    };
+    const next = run(session, "hello");
+    await settle();
+    expect(next.settled()).toEqual([]);
+    own(api);
+    api.succeeded();
+    await next.done;
+    expect(next.settled()).toEqual(completed);
+  });
+
+  it("ignores a stale pair that trails the admission response", async () => {
     const { session, api } = await unconfirmed();
     const next = run(session, "hello");
     await settle();
+    stalePair(api);
+    await settle();
+    expect(next.settled()).toEqual([]);
+    own(api);
+    api.emit("session.execution.failed", { error: { type: "provider", message: "ours" } });
+    await next.done;
+    expect(next.settled()).toEqual([{ type: "settled", status: "error", error: "provider: ours" }]);
+  });
+
+  it("keeps its own end when it all arrives before the admission response", async () => {
+    const { session, api } = await unconfirmed();
+    api.onPrompt = async () => {
+      stalePair(api);
+      own(api);
+      api.succeeded();
+      await settle();
+    };
+    const next = run(session, "hello");
+    await next.done;
+    expect(next.settled()).toEqual(completed);
+  });
+
+  it("ends with the execution its input was delivered into", async () => {
+    const { session, api } = await unconfirmed();
+    api.emit("session.execution.started", {});
+    const next = run(session, "hello");
+    await settle();
+    api.inbox("enqueued", "msg_u1");
+    api.inbox("delivered", "msg_u1");
+    api.succeeded();
+    await next.done;
+    expect(next.settled()).toEqual(completed);
+  });
+
+  it("is not ended by the old execution while its input is only queued", async () => {
+    const { session, api } = await unconfirmed();
+    const next = run(session, "hello");
+    await settle();
+    api.inbox("enqueued", "msg_u1");
     api.emit("session.execution.failed", { error: { type: "provider", message: "stale" } });
+    await settle();
+    expect(next.settled()).toEqual([]);
+    // an execution that starts with the input enqueued is ours, even if it fails before delivery
+    api.emit("session.execution.started", {});
+    api.emit("session.execution.failed", { error: { type: "provider", message: "ours" } });
+    await next.done;
+    expect(next.settled()).toEqual([{ type: "settled", status: "error", error: "provider: ours" }]);
+  });
+
+  it("can be stopped before anything of its own runs", async () => {
+    const { session } = await unconfirmed();
+    const next = run(session, "hello");
+    await settle();
+    await session.interrupt();
+    await next.done;
+    expect(next.settled()).toEqual([{ type: "settled", status: "interrupted" }]);
+  });
+
+  it("does not let a stale pair end a following command", async () => {
+    const { session, api } = await unconfirmed();
+    api.onActiveCheck = async () => {
+      stalePair(api);
+      api.messageLog.push({ id: "msg_idle_stale", type: "idle" });
+      await settle();
+    };
+    const next = run(session);
+    await next.done;
+    // history moved but nothing of this command's was enqueued: unconfirmed, not the stale error
+    expect(next.settled()).toEqual(failed);
+  });
+
+  it("follows a command's own input to its end", async () => {
+    const { session, api } = await unconfirmed();
+    api.onActiveCheck = async () => {
+      stalePair(api);
+      api.inbox("enqueued", "msg_cmd");
+      await settle();
+    };
+    const next = run(session);
     await settle();
     expect(next.settled()).toEqual([]);
     api.emit("session.execution.started", {});
@@ -159,23 +265,22 @@ describe("after an unconfirmed command", () => {
     expect(next.settled()).toEqual(completed);
   });
 
-  it("lets the next prompt join an execution that is still running", async () => {
-    const { session, api } = await unconfirmed();
-    api.active.add(api.sessionId);
-    const next = run(session, "hello");
+  it("does not let a late prompt rejection reach the following turn", async () => {
+    const { session, api } = harness();
+    let reject: (error: Error) => void = () => undefined;
+    api.onPrompt = () => new Promise<void>((_, fail) => (reject = fail));
+    const first = session.send({ text: "one" })[Symbol.asyncIterator]();
+    await first.next();
     await settle();
+    await first.return?.(undefined);
+    api.onPrompt = undefined;
+    const next = run(session, "two");
+    await settle();
+    reject(new Error("late"));
+    await settle();
+    expect(next.settled()).toEqual([]);
     api.succeeded();
     await next.done;
-    expect(next.settled()).toEqual(completed);
-  });
-
-  it("sends nothing while OpenCode's state still cannot be read", async () => {
-    const { session, api } = await unconfirmed();
-    api.activeError = new Error("HTTP 503");
-    const next = run(session, "hello");
-    await next.done;
-    expect(next.settled()).toMatchObject([{ status: "error" }]);
-    expect(api.prompts).toEqual([]);
   });
 });
 

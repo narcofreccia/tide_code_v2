@@ -1,4 +1,5 @@
 import type { DriverActivity, NormalizedEvent, TurnUsage } from "@tide/contracts";
+import type { TurnFence } from "./fence.ts";
 import type { EventOf, OpencodeEvent, WireForm, WireTokens } from "./wire.ts";
 
 const MAX_OUTPUT_CHARS = 4096;
@@ -192,7 +193,7 @@ export class OpencodeNormalizer {
   #interrupted = false;
   #settled = false;
   #executionStarted = false;
-  #awaitingStart = false;
+  #fence: TurnFence | undefined;
   unknownCount = 0;
 
   constructor(options: NormalizerOptions) {
@@ -204,17 +205,14 @@ export class OpencodeNormalizer {
     this.#interrupted = true;
   }
 
-  /**
-   * An earlier command ended unconfirmed and nothing is running now: a terminal event ahead of
-   * this turn's own `session.execution.started` is that command's, arriving late.
-   */
-  awaitStart(): void {
-    this.#awaitingStart = true;
+  /** An earlier command ended unconfirmed: only an end `fence` attributes to this turn settles it. */
+  fence(fence: TurnFence): void {
+    this.#fence = fence;
   }
 
-  /** Whether this turn's session started an execution. */
+  /** Whether the stream owes (or delivered) this turn an end: its execution, or when fenced its input. */
   get executionStarted(): boolean {
-    return this.#executionStarted;
+    return this.#fence ? this.#fence.enqueued : this.#executionStarted;
   }
 
   get settled(): boolean {
@@ -259,7 +257,8 @@ export class OpencodeNormalizer {
     }
     const main = { session: sessionId };
     if (e.type === "session.execution.started") this.#executionStarted = true;
-    else if (this.#awaitingStart && !this.#executionStarted && !this.#interrupted && e.type.startsWith("session.execution.")) return [];
+    // a stopped turn takes whatever end arrives
+    if (this.#fence && !this.#fence.pass(e) && !this.#interrupted) return [];
     switch (e.type) {
       case "session.text.delta":
         return this.#text(e as EventOf<"session.text.delta">);
@@ -290,7 +289,8 @@ export class OpencodeNormalizer {
       case "session.step.failed": {
         const d = (e as EventOf<"session.step.failed">).data;
         if (d.tokens) this.#lastStep = d.tokens;
-        if (d.error.type !== "aborted") this.#error ??= truncate(`${d.error.type}: ${d.error.message}`, 1000);
+        // an unattributed step's error must not become this turn's
+        if (d.error.type !== "aborted" && (this.#fence?.owned ?? true)) this.#error ??= truncate(`${d.error.type}: ${d.error.message}`, 1000);
         return [];
       }
       case "session.usage.updated": {
