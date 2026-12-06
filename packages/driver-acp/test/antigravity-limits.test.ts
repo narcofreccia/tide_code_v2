@@ -17,8 +17,16 @@ function runner(stdout: string): UsageRunner & { calls: { command: string; args:
   return run;
 }
 
-function read(run: UsageRunner, log?: (message: string) => void) {
-  return readAntigravityLimits({ command: "agy", env: {}, cwd: "/data/agy-usage-probe", now: NOW, run, ...(log ? { log } : {}) });
+function read(run: UsageRunner, log?: (message: string) => void, retryTimeout?: boolean) {
+  return readAntigravityLimits({
+    command: "agy",
+    env: {},
+    cwd: "/data/agy-usage-probe",
+    now: NOW,
+    run,
+    ...(retryTimeout ? { retryTimeout } : {}),
+    ...(log ? { log } : {}),
+  });
 }
 
 interface Sample {
@@ -89,17 +97,49 @@ describe("safety latch", () => {
     });
   }
 
-  it("agy not found latches too", async () => {
+  it("agy not found latches too and ignores retryTimeout", async () => {
     const run: UsageRunner = async () => {
       throw Object.assign(new Error("spawn agy ENOENT"), { code: "ENOENT" });
     };
     expect(await read(run)).toEqual([]);
     expect(antigravityLimitsLatch()).toBe("agy not found");
+    expect(await read(runner(SAMPLE), undefined, true)).toEqual([]);
+    expect(antigravityLimitsLatch()).toBe("agy not found");
+  });
+
+  it("a timeout after a verified read is transient and does not latch", async () => {
+    const logs: string[] = [];
+    expect(await read(runner(SAMPLE))).toHaveLength(4);
+    const timeoutRun: UsageRunner = async () => {
+      throw Object.assign(new Error("timeout: agy usage --json ran past 25000 ms"), { code: "ETIMEDOUT" });
+    };
+    expect(await read(timeoutRun, (m) => logs.push(m))).toEqual([]);
+    expect(antigravityLimitsLatch()).toBeUndefined();
+    expect(logs[0]).toMatch(/timed out \(will retry\)/);
+    expect(await read(runner(SAMPLE))).toHaveLength(4);
+  });
+
+  it("an unverified first-run timeout pauses background reads until retryTimeout clears it", async () => {
+    const timeoutRun: UsageRunner = async () => {
+      throw Object.assign(new Error("timeout: agy usage --json ran past 25000 ms"), { code: "ETIMEDOUT" });
+    };
+    expect(await read(timeoutRun)).toEqual([]);
+    expect(antigravityLimitsLatch()).toMatch(/^timeout:/);
+
+    // Background read stays paused
+    const ok = runner(SAMPLE);
+    expect(await read(ok)).toEqual([]);
+    expect(ok.calls).toHaveLength(0);
+
+    // Explicit Refresh (`retryTimeout: true`) retries and recovers
+    expect(await read(ok, undefined, true)).toHaveLength(4);
+    expect(ok.calls).toHaveLength(1);
+    expect(antigravityLimitsLatch()).toBeUndefined();
   });
 });
 
 describe("spawnRunner", () => {
-  it("collects stdout until exit, closes stdin, and passes the args through", async () => {
+  it("collects stdout until exit, drains stderr, closes stdin, and passes the args through", async () => {
     const child = new FakeChild();
     const spawned: { command: string; args: string[]; cwd: string }[] = [];
     const run = spawnRunner((command, args, options) => {
@@ -107,6 +147,7 @@ describe("spawnRunner", () => {
       return child;
     });
     const pending = run("agy", [...USAGE_ARGS], { cwd: "/scratch", env: {}, timeoutMs: 25_000 });
+    expect(child.stderr.listenerCount("data")).toBeGreaterThan(0);
     child.print(SAMPLE.slice(0, 50));
     child.exit(0);
     child.print(SAMPLE.slice(50));
@@ -121,5 +162,12 @@ describe("spawnRunner", () => {
     const pending = spawnRunner(() => child)("agy", [], { cwd: "/scratch", env: {}, timeoutMs: 25_000 });
     child.fail(Object.assign(new Error("spawn agy ENOENT"), { code: "ENOENT" }));
     await expect(pending).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("a timeout kills the child and rejects with ETIMEDOUT", async () => {
+    const child = new FakeChild();
+    const pending = spawnRunner(() => child)("agy", [...USAGE_ARGS], { cwd: "/scratch", env: {}, timeoutMs: 10 });
+    await expect(pending).rejects.toMatchObject({ code: "ETIMEDOUT" });
+    expect(child.signals).toEqual(["SIGKILL"]);
   });
 });

@@ -32,15 +32,15 @@ function str(value: unknown): string | undefined {
 export function antigravityLimits(deps: AntigravityLimitsDeps): ExtraLimits {
   const now = deps.now ?? (() => Date.now());
   const read = deps.read ?? readAntigravityLimits;
-  const readings = new Map<string, { at: number; limits: RateLimit[] }>();
+  const readings = new Map<string, { at: number; limits: RateLimit[]; retryAfterMs?: number }>();
   const inflight = new Map<string, Promise<RateLimit[]>>();
 
   return async (entry, refresh) => {
     if (entry.kind !== "antigravity" || entry.id !== "antigravity") return undefined;
     const at = now();
     const last = readings.get(entry.id);
-    if (last !== undefined) {
-      const ttl = refresh ? REFRESH_MIN_AGE_MS : CACHE_TTL_MS;
+    if (last !== undefined && !(refresh && last.limits.length === 0)) {
+      const ttl = refresh ? REFRESH_MIN_AGE_MS : (last.retryAfterMs ?? CACHE_TTL_MS);
       if (at - last.at < ttl) return last.limits;
     }
     const running = inflight.get(entry.id);
@@ -61,9 +61,20 @@ export function antigravityLimits(deps: AntigravityLimitsDeps): ExtraLimits {
         env: agentEnv({ command, ...(env ? { env } : {}), ...(home ? { home } : {}) }, { dataDir: deps.dataDir, log: deps.log }),
         cwd,
         now: at,
+        ...(refresh ? { retryTimeout: true } : {}),
         log: (message) => deps.log(message),
       });
-      readings.set(entry.id, { at, limits });
+      if (limits.length > 0) {
+        readings.set(entry.id, { at, limits });
+        return limits;
+      }
+      if (last !== undefined && last.limits.length > 0) {
+        // Transient empty read (e.g. timeout on wake): keep the last known limits on screen
+        // instead of blanking the card, and retry after REFRESH_MIN_AGE_MS.
+        readings.set(entry.id, { at, limits: last.limits, retryAfterMs: REFRESH_MIN_AGE_MS });
+        return last.limits;
+      }
+      readings.set(entry.id, { at, limits, retryAfterMs: REFRESH_MIN_AGE_MS });
       return limits;
     })().finally(() => inflight.delete(entry.id));
     inflight.set(entry.id, work);

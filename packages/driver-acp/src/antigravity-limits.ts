@@ -8,7 +8,9 @@ import type { SpawnLike } from "./types.ts";
  *
  * Safety latch: any answer that is not the `usage` shape (for example an older `agy < 1.5.22`
  * that does not recognise the `usage` subcommand) or reports a model turn turns the reader off
- * for the rest of the process so it never retries a broken CLI.
+ * for the rest of the process so it never retries a broken CLI. A timeout after an earlier
+ * verified read is treated as transient (e.g. sleep/wake or network drop) and will retry; an
+ * unverified first-run timeout pauses background polling until an explicit refresh (`retryTimeout`).
  */
 
 export const USAGE_ARGS = ["usage", "--json"] as const;
@@ -30,11 +32,15 @@ export interface ReadAntigravityLimitsOptions {
   /** a scratch dir under the server's data dir, never a user repo */
   cwd: string;
   now: number;
+  /** explicit Refresh: retry even if an earlier unverified read timed out */
+  retryTimeout?: boolean;
   run?: UsageRunner;
   log?: (message: string) => void;
 }
 
 let latched: string | undefined;
+let latchedByTimeout = false;
+let verified = false;
 
 /** Why the reader is off for this process; undefined while it may run. */
 export function antigravityLimitsLatch(): string | undefined {
@@ -44,18 +50,29 @@ export function antigravityLimitsLatch(): string | undefined {
 /** Tests only: re-arm the reader. */
 export function resetAntigravityLimitsLatch(): void {
   latched = undefined;
+  latchedByTimeout = false;
+  verified = false;
 }
 
-function latch(reason: string, log: ((message: string) => void) | undefined): RateLimit[] {
+function latch(reason: string, log: ((message: string) => void) | undefined, byTimeout = false): RateLimit[] {
   if (latched === undefined) {
     latched = reason;
+    latchedByTimeout = byTimeout;
     log?.(`[antigravity] limit reading turned off for this run: ${reason}`);
   }
   return [];
 }
 
+function isTimeout(error: unknown, message: string): boolean {
+  return (error as { code?: unknown } | null)?.code === "ETIMEDOUT" || message.startsWith("timeout:");
+}
+
 export async function readAntigravityLimits(options: ReadAntigravityLimitsOptions): Promise<RateLimit[]> {
-  if (latched !== undefined) return [];
+  if (latched !== undefined) {
+    if (!options.retryTimeout || !latchedByTimeout) return [];
+    latched = undefined;
+    latchedByTimeout = false;
+  }
   const run = options.run ?? spawnRunner(nodeSpawn);
   let result: UsageRun;
   try {
@@ -63,11 +80,20 @@ export async function readAntigravityLimits(options: ReadAntigravityLimitsOption
   } catch (error) {
     const code = (error as { code?: unknown } | null)?.code;
     const message = error instanceof Error ? error.message : String(error);
-    // a run that hung may have been a model turn: do not try again either
+    if (isTimeout(error, message)) {
+      if (verified) {
+        options.log?.(`[antigravity] limit reading timed out (will retry): ${message}`);
+        return [];
+      }
+      // First-ever read hung: pause background polls in case an older CLI tried a model turn,
+      // but let an explicit Refresh (`retryTimeout: true`) retry once connectivity returns.
+      return latch(message, options.log, true);
+    }
     return latch(code === "ENOENT" ? `${options.command} not found` : message, options.log);
   }
   const parsed = parseUsage(result.stdout, options.now);
   if (typeof parsed === "string") return latch(parsed, options.log);
+  verified = true;
   return parsed;
 }
 
@@ -158,7 +184,7 @@ export function spawnRunner(spawn: SpawnLike): UsageRunner {
         } catch {
           // already gone
         }
-        finish(new Error(`timeout: ${command} usage --json ran past ${options.timeoutMs} ms`));
+        finish(Object.assign(new Error(`timeout: ${command} usage --json ran past ${options.timeoutMs} ms`), { code: "ETIMEDOUT" }));
       }, options.timeoutMs);
       // settle once the process exited and its stdout is drained, in whichever order they come
       const maybeDone = (): void => {
@@ -172,6 +198,8 @@ export function spawnRunner(spawn: SpawnLike): UsageRunner {
         stdoutOpen = false;
         maybeDone();
       });
+      // Drain stderr so verbose CLI logs can never fill the pipe buffer and stall exit.
+      child.stderr?.on("data", () => undefined);
       child.once("error", ((error: Error) => finish(error)) as never);
       child.once("exit", ((code: number | null) => {
         exitCode = code;

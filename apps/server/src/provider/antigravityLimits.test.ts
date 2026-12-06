@@ -73,4 +73,56 @@ describe("Antigravity limit reading in provider status", () => {
     expect(other.reads).toEqual([]);
     expect(agy.control.statusResult.kind).toBe("antigravity");
   });
+
+  it("keeps the last known limits when a later read returns empty, and retries after REFRESH_MIN_AGE_MS", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "tide-agy-limits-"));
+    const clock = { t: 1_000 };
+    const reads: ReadAntigravityLimitsOptions[] = [];
+    let failNext = false;
+    const read = async (options: ReadAntigravityLimitsOptions): Promise<RateLimit[]> => {
+      reads.push(options);
+      return failNext ? [] : [{ ...WEEKLY, at: options.now }];
+    };
+    const hook = antigravityLimits({ providers: {}, dataDir, log: () => undefined, now: () => clock.t, read });
+    const registry = new DriverRegistry({ env: { dataDir, log: () => undefined }, now: () => clock.t, extraLimits: hook });
+    registry.register(createFakeDriver("antigravity").driver);
+
+    expect((await registry.status("antigravity")).rateLimits).toEqual([{ ...WEEKLY, at: 1_000 }]);
+
+    // After CACHE_TTL_MS, a transient empty read keeps the last known card instead of blanking it
+    clock.t += CACHE_TTL_MS;
+    failNext = true;
+    expect((await registry.status("antigravity")).rateLimits).toEqual([{ ...WEEKLY, at: 1_000 }]);
+    expect(reads).toHaveLength(2);
+
+    // Retries after REFRESH_MIN_AGE_MS (not a full CACHE_TTL_MS) and updates once healthy
+    clock.t += REFRESH_MIN_AGE_MS;
+    failNext = false;
+    expect((await registry.status("antigravity")).rateLimits).toEqual([{ ...WEEKLY, at: 1_000 + CACHE_TTL_MS + REFRESH_MIN_AGE_MS }]);
+    expect(reads).toHaveLength(3);
+  });
+
+  it("explicit refresh retries immediately with retryTimeout when no limits have been read yet", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "tide-agy-limits-"));
+    const clock = { t: 1_000 };
+    const reads: ReadAntigravityLimitsOptions[] = [];
+    let ok = false;
+    const read = async (options: ReadAntigravityLimitsOptions): Promise<RateLimit[]> => {
+      reads.push(options);
+      return ok ? [{ ...WEEKLY, at: options.now }] : [];
+    };
+    const hook = antigravityLimits({ providers: {}, dataDir, log: () => undefined, now: () => clock.t, read });
+    const registry = new DriverRegistry({ env: { dataDir, log: () => undefined }, now: () => clock.t, extraLimits: hook });
+    registry.register(createFakeDriver("antigravity").driver);
+
+    expect((await registry.status("antigravity")).rateLimits).toBeUndefined();
+    expect(reads[0]?.retryTimeout).toBeUndefined();
+
+    // 5 seconds later (well under REFRESH_MIN_AGE_MS), explicit Refresh retries with retryTimeout
+    clock.t += 5_000;
+    ok = true;
+    expect((await registry.status("antigravity", true)).rateLimits).toEqual([{ ...WEEKLY, at: 6_000 }]);
+    expect(reads).toHaveLength(2);
+    expect(reads[1]?.retryTimeout).toBe(true);
+  });
 });
