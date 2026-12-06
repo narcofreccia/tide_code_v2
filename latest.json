@@ -1,22 +1,22 @@
 {
-  "version": "0.4.1",
-  "notes": "v0.4.1",
-  "pub_date": "2026-11-27T17:31:39Z",
+  "version": "0.4.3",
+  "notes": "v0.4.3",
+  "pub_date": "2026-12-04T07:15:07Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVURFlJczZXUGlBMzZTeDltRTMwZ3BNTVdpV0daRFU0S0I1VFBnbWtoY2dMVlMyVmpkTnBURTNvaEszZFB2WTVpSGhMejdibUIxcG1BRmpPVkw0RmUvL1VISEJiZ2tzOXc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1ODAwNTk1CWZpbGU6VGlkZSBDb2RlLmFwcC50YXIuZ3oKaXh4amp0RDEyaGMzUEhpY0hrenJHODh4eXprWUlOU1FwZVg1b1ljaTVLQSt2OWMzM1IrQ3MwVDhvNjcrK3BtaDgwVnlydk9Za3MwSWVnWmRYSTJMQ1E9PQo=",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVURFlJczZXUGlBMzNTT1pWOU5za3l2SDlkZjVhcS9FbHdiNVc1b2l3K2FuaTlUZTFKRG05ZlZqcUpBVkFvTkZJR2crNG1uN3g4WmNNQWdYVW95bFVGZmRDWGNOWXY1ZndrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MzY4NDA3CWZpbGU6VGlkZSBDb2RlLmFwcC50YXIuZ3oKcnNHVVFka21DYUhSY3E1UXZJdVFhSk90OG1Wa0NnTVMxM1B0alZMVkp5cGQ1VXc2M1l4alptb290U2J0d2dSSFdoN3hXSTROSkJCWTNNMGtPcllOQ2c9PQo=",
       "url": "https://pub-7b3e5bbd605d43adbeb4601a962d84bd.r2.dev/tidecode/mac/tide.app.tar.gz"
     },
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVURFlJczZXUGlBMytxZmJsdUY2d0lseVZKVWhZZ05KM2lOaE1RMEpLdmQ3c1JQejA2S09vNmJVN2VMMFEwYStGYjhGYkROV3E3aE1jSVp2Ujdvb094Z1lBam9POStsQWdRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1NzkzMzI5CWZpbGU6VGlkZSBDb2RlXzAuNC4wX3g2NC1zZXR1cC5leGUKbkZXK3haU3Bmdlp0RHozZThMc0lCTkRzVEtXSElZZEdLUkFyaitwNW91dnJHMXdST2RVcEFNODVtSGdzK1hWN0JDU0Y3MVlVREFTTVk5bHk1WTBVRHc9PQo=",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVURFlJczZXUGlBM3gyY3Z3M2VmdmtrbUhQQTVQMkRSeTRvZE9McGJ2MFFWOUtacHhRS3BHV1JSdUNBOWkybDVGRS84dTZVNlo3TWJOeU9ueUo2dExvUVRiOGtXUERMc0FzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTY4NzkxCWZpbGU6VGlkZSBDb2RlXzAuNC4yX3g2NC1zZXR1cC5leGUKOFhZTmx2YnloTjBrQVFnb2hZM001YjBwb2M1UXJycHZCSDE0cTd2WHduWlhrV1FsRHFPRm9OSTdrb0pEaTN2WFVIMGg0eVFRVzA3QlB3WDdaTHRMQ2c9PQo=",
       "url": "https://pub-7b3e5bbd605d43adbeb4601a962d84bd.r2.dev/tidecode/windows/tide-setup.exe"
     }
   },
   "server": {
     "aarch64-apple-darwin": {
       "url": "https://pub-7b3e5bbd605d43adbeb4601a962d84bd.r2.dev/tidecode/server/aarch64-apple-darwin/tide-server.tar.gz",
-      "sha256": "0a073caec555140434f7a2ded13de9e2ca01a7f2d32ed315b88f31931c9ae058",
-      "version": "0.4.1"
+      "sha256": "a27d6c28108af3680c29ad41e66c2c1cc28c1e82239968bb49f43fb30c89f16c",
+      "version": "0.4.3"
     },
     "x86_64-unknown-linux-gnu": {
       "url": "https://pub-7b3e5bbd605d43adbeb4601a962d84bd.r2.dev/tidecode/server/x86_64-unknown-linux-gnu/tide-server.tar.gz",
@@ -25,13 +25,13 @@
     },
     "x86_64-pc-windows-msvc": {
       "url": "https://pub-7b3e5bbd605d43adbeb4601a962d84bd.r2.dev/tidecode/server/x86_64-pc-windows-msvc/tide-server.tar.gz",
-      "sha256": "b7221ccdddc3b7368d7a59b953cb3be5f5036294390dd7949f6c21de2fe88496",
-      "version": "0.4.0"
+      "sha256": "f05b81bc9e83768bd2a7bafb02f3a5250958fe7d441aabdc4b4a6c38ecbf9b08",
+      "version": "0.4.2"
     }
   },
   "web": {
     "url": "https://pub-7b3e5bbd605d43adbeb4601a962d84bd.r2.dev/tidecode/web/web.tar.gz",
-    "sha256": "3f9c36c530ae0112a6c8660cbf4d7c154fcd1e85e9bd89db89f3c76430e647b2",
-    "version": "0.4.1"
+    "sha256": "bd76def78fb76cbb0d0cee7c2fb3382e26efe651ee4cb64189cd3e5105e23fad",
+    "version": "0.4.3"
   }
 }

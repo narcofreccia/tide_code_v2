@@ -249,6 +249,8 @@ if [[ "$MANIFEST_ONLY" -eq 0 ]]; then
 
   step "Step 4: Bundle the desktop app (app, dmg, updater)"
   [[ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]] || die "TAURI_SIGNING_PRIVATE_KEY unset and $UPDATER_KEY_FILE missing — the updater artifact cannot be signed"
+  # Drop stale macOS bundles/archives before building so renamed products (e.g. Tide.app) never linger.
+  rm -rf "$BUNDLE_MACOS_DIR"/*.app "$BUNDLE_MACOS_DIR"/*.app.tar.gz "$BUNDLE_MACOS_DIR"/*.app.tar.gz.sig
   if [[ "$SKIP_NOTARIZE" -eq 1 ]]; then
     # The bundler notarizes the .app by itself as soon as it sees the Apple
     # credentials; hide them so --skip-notarize really skips notarization.
@@ -477,6 +479,19 @@ if git -C "$PROJECT_ROOT" rev-parse "$TAG_NAME" >/dev/null 2>&1; then
 else
   git -C "$PROJECT_ROOT" tag -a "$TAG_NAME" -m "Release $TAG_NAME"
   echo "Created git tag $TAG_NAME"
+fi
+
+# Unregister and remove the unpacked .app after a published release so macOS Spotlight /
+# LaunchServices never shadow /Applications/Tide Code.app with the build artifact (which
+# would already match latest.json and hide the in-app updater). Keep .dmg/.app.tar.gz, and
+# keep the .app on --skip-upload local builds for inspection.
+if [[ "$MANIFEST_ONLY" -eq 0 && "$SKIP_UPLOAD" -eq 0 ]]; then
+  LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+  for app in "$BUNDLE_MACOS_DIR"/*.app; do
+    [[ -d "$app" ]] || continue
+    [[ -x "$LSREGISTER" ]] && "$LSREGISTER" -u "$app" >/dev/null 2>&1 || true
+    rm -rf "$app"
+  done
 fi
 
 echo
