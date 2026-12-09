@@ -1,5 +1,5 @@
 import { Type, type Static } from "typebox";
-import { Activity, ApprovalDecision, BoardColumn, CheckpointStats, ExpertsFinding, ExpertsMessage, ExpertsPhase, ExpertsSession, Handoff, StoredImage, Limited, MergeStrategy, Message, Project, ProjectLink, ProposedPlan, ProviderKind, PullRequest, Quota, QuotaScope, QuotaState, RateLimit, ScheduledTask, SettleReason, Thread, Triage, Turn, TurnUsage, HandoffJudge, Verdict, ProjectIcon, RunStack, RepoIdentity } from "./domain.ts";
+import { Activity, ApprovalDecision, BoardColumn, CheckpointStats, ExpertsFinding, ExpertsMessage, ExpertsPhase, ExpertsSession, Handoff, HandoffMode, StoredImage, Limited, MergeStrategy, Message, Project, ProjectLink, ProposedPlan, ProviderKind, PullRequest, Quota, QuotaScope, QuotaState, RateLimit, ScheduledTask, SettleReason, Thread, Triage, Turn, TurnUsage, HandoffJudge, Verdict, ProjectIcon, RunStack, RepoIdentity } from "./domain.ts";
 
 // Events = persisted facts. Payloads are self-contained so the projector
 // never needs to look anything up outside the event.
@@ -230,14 +230,16 @@ export const TurnEdited = evt("turn.edited", { turnId: Type.String(), threadId: 
 export const TurnsReordered = evt("turns.reordered", { threadId: Type.String(), turnIds: Type.Array(Type.String()), at: Type.Number() });
 /** Context carried to a harness that has not seen the thread (recorded before the turn that consumes it). */
 export const HandoffRecorded = evt("handoff.recorded", { handoff: Handoff });
-/** R6: the judge re-ranked the handoff; replaces text/coverage of a not-yet-delivered handoff */
+/** R6+: replaces text/coverage of a not-yet-delivered handoff (judge ranking or LLM brief) */
 export const HandoffRefined = evt("handoff.refined", {
   handoffId: Type.String(),
   threadId: Type.String(),
   text: Type.String(),
   coveredTurnIds: Type.Array(Type.String()),
   omittedTurnIds: Type.Array(Type.String()),
-  judge: HandoffJudge,
+  judge: Type.Optional(HandoffJudge),
+  mode: Type.Optional(HandoffMode),
+  summaryModel: Type.Optional(Type.String()),
   at: Type.Number(),
 });
 /** R6: a verdict landed on a thread, an approval activity or an experts session */

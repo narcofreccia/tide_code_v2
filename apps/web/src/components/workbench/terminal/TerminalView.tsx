@@ -64,10 +64,15 @@ export function TerminalView({ threadId, ptyId }: { threadId: string; ptyId: str
 
     const input = term.onData((data) => writePty(ptyId, data));
 
+    let lastSeq: number | undefined;
     const attach = (): StreamControl => {
-      const handle = stream("pty.attach", { ptyId }, (chunk) => {
-        if (chunk.kind === "data") term.write(chunk.data);
-        else {
+      const params = lastSeq === undefined ? { ptyId } : { ptyId, afterSeq: lastSeq };
+      const handle = stream("pty.attach", params, (chunk) => {
+        if (chunk.kind === "data") {
+          if (chunk.reset === true) term.reset();
+          if (chunk.data !== "") term.write(chunk.data);
+          if (chunk.seq !== undefined) lastSeq = chunk.seq;
+        } else {
           term.write(`\r\n[exited code ${chunk.code ?? 0}]\r\n`);
           markExited(threadId, ptyId);
         }

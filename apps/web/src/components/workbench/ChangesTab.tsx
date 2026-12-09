@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import { selectActiveTurn, selectCheckpointTurns, selectThreadMessages } from "@tide/client";
-import type { ReadModel, Thread } from "@tide/contracts";
+import { selectActiveTurn, selectCheckpointTurns } from "@tide/client";
+import type { Thread } from "@tide/contracts";
 import { revertLinkedChanges } from "../../lib/linkActions.ts";
 import {
   findLinkedFile,
@@ -36,10 +36,6 @@ import styles from "./ChangesTab.module.css";
 const EMPTY = "No changes in this thread yet.";
 const EMPTY_TURN = "No changes in this turn";
 
-function firstPrompt(model: ReadModel, threadId: string): string {
-  return selectThreadMessages(model, threadId).find((m) => m.role === "user")?.text ?? "";
-}
-
 /** `[` / `]` walk the checkpointed turns, unless the user is typing. */
 function useTurnStepper(onStep: (delta: number) => void): void {
   useEffect(() => {
@@ -58,7 +54,19 @@ function useTurnStepper(onStep: (delta: number) => void): void {
 }
 
 function ChangesFor({ thread }: { thread: Thread }) {
-  const model = useModel((s) => s.model);
+  // narrow slices: streaming assistant deltas mutate `messages`, not `turns` or `projects`
+  useModel((s) => s.model.turns);
+  useModel((s) => s.model.projects[thread.projectId]);
+  const firstUserPrompt = useModel((s) => {
+    const ids = s.model.threadMessages[thread.id];
+    if (!ids) return "";
+    for (const id of ids) {
+      const m = s.model.messages[id];
+      if (m?.role === "user") return m.text;
+    }
+    return "";
+  });
+  const model = useModel.getState().model;
   const explicit = useVcs((s) => s.selection[thread.id]);
   const collapsed = useUi((s) => s.fileListCollapsed);
   const toggleFileList = useUi((s) => s.toggleFileList);
@@ -139,7 +147,7 @@ function ChangesFor({ thread }: { thread: Thread }) {
         onSelect={(next) => selectTurn(thread.id, next)}
         selectedTurn={selectedTurn}
         running={running}
-        prompt={firstPrompt(model, thread.id)}
+        prompt={firstUserPrompt}
         diff={diff.data}
         file={selectedFile}
         onRefresh={diff.refresh}

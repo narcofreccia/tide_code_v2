@@ -702,7 +702,16 @@ function projectEvent(model: ReadModel, event: DomainEvent, mut: boolean, state?
     case "handoff.refined": {
       const h = model.handoffs[event.handoffId];
       if (!h) return model;
-      const next: Handoff = { ...h, text: event.text, coveredTurnIds: event.coveredTurnIds, omittedTurnIds: event.omittedTurnIds, judge: event.judge };
+      const next: Handoff = {
+        ...h,
+        text: event.text,
+        coveredTurnIds: event.coveredTurnIds,
+        omittedTurnIds: event.omittedTurnIds,
+        ...(event.judge !== undefined ? { judge: event.judge } : {}),
+        ...(event.mode !== undefined ? { mode: event.mode } : {}),
+        ...(event.summaryModel !== undefined ? { summaryModel: event.summaryModel } : {}),
+      };
+      delete next.textCompacted;
       return withThread(patchModel(model, { handoffs: put(model.handoffs, h.id, next, mut) }, mut), h.threadId, { updatedAt: event.at }, mut);
     }
     case "judge.recorded": {

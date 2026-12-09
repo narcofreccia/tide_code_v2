@@ -6,6 +6,7 @@ import type { Judge } from "./decisions/judge.ts";
 import type { JudgeLedger } from "./decisions/ledger.ts";
 import { TriageReactor } from "./decisions/reactor.ts";
 import { HandoffSite } from "./decisions/sites/handoff.ts";
+import { completeOneShot } from "./rpc/oneShot.ts";
 import { ApprovalsSite } from "./decisions/sites/approvals.ts";
 import { DelegatesSite } from "./decisions/sites/delegates.ts";
 import { ExpertsSite } from "./decisions/sites/experts.ts";
@@ -289,7 +290,13 @@ export async function createApp(options: AppOptions): Promise<App> {
   });
   const triage = new TriageReactor({ engine, judge, log });
   triage.start();
-  handoffSite = new HandoffSite({ engine, judge, log });
+  handoffSite = new HandoffSite({
+    engine,
+    judge,
+    summarize: (request) =>
+      completeOneShot({ registry, settings, tideHome: config.tideHome }, { ...request, scratch: "handoff-summary" }),
+    log,
+  });
   handoffSite.start();
   const grayZone = () => settings.get().decisions.grayZone;
   const decisionSites = [

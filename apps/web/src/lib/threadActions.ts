@@ -34,6 +34,8 @@ export interface ThreadPatch {
   providerId?: string;
   /** R8: "" clears it back to the harness default */
   effort?: string;
+  /** same-provider model swap override: `handoff` starts a fresh session with a handoff brief */
+  handoffMode?: "keep" | "handoff";
 }
 
 export function updateThread(threadId: string, patch: ThreadPatch): void {

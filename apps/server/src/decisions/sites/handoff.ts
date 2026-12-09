@@ -2,6 +2,13 @@ import type { EventRecord, Handoff, HandoffJudge, JudgeSource, ReadModel } from 
 import type { Engine } from "../../orchestration/engine.ts";
 import { CommandError } from "../../orchestration/engine.ts";
 import { handoffBudget, handoffCandidates, handoffCapFromEnv, selectHandoffRanked, type HandoffItem } from "../../orchestration/handoff/select.ts";
+import {
+  buildSummaryRequest,
+  formatSummaryHandoff,
+  shouldSummarizeHandoff,
+  SUMMARY_THRESHOLD_BYTES,
+  type HandoffSummaryRequest,
+} from "../../orchestration/handoff/summarize.ts";
 import type { Judge, JudgeVerdict, PerItemQuestion } from "../judge.ts";
 
 export const TASK_CHARS = 400;
@@ -9,9 +16,15 @@ export const ITEM_CHARS = 240;
 
 const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
 
+export type HandoffSummarizer = (request: HandoffSummaryRequest) => Promise<{ text: string; model?: string | undefined }>;
+
 export interface HandoffSiteOptions {
   engine: Engine;
   judge: Pick<Judge, "ask" | "enabled">;
+  /** optional fast one-shot summarizer; when provided, handoffs over `summaryThresholdBytes` are distilled into a structured brief */
+  summarize?: HandoffSummarizer | undefined;
+  /** byte size above which a verbatim handoff triggers an async summary brief (default 4 KB) */
+  summaryThresholdBytes?: number | undefined;
   /** defaults to `TIDE_HANDOFF_TOKEN_CAP` (the engine's cap, so the budget matches the recorded one) */
   handoffCap?: number | undefined;
   now?: () => number;
@@ -62,6 +75,8 @@ export function rankFrom(rest: HandoffItem[], verdicts: JudgeVerdict[], question
 export class HandoffSite {
   #engine: Engine;
   #judge: HandoffSiteOptions["judge"];
+  #summarize: HandoffSummarizer | undefined;
+  #summaryThreshold: number;
   #cap: number | undefined;
   #now: () => number;
   #log: (msg: string, data?: unknown) => void;
@@ -72,6 +87,8 @@ export class HandoffSite {
   constructor(options: HandoffSiteOptions) {
     this.#engine = options.engine;
     this.#judge = options.judge;
+    this.#summarize = options.summarize;
+    this.#summaryThreshold = options.summaryThresholdBytes ?? SUMMARY_THRESHOLD_BYTES;
     this.#cap = "handoffCap" in options ? options.handoffCap : handoffCapFromEnv();
     this.#now = options.now ?? Date.now;
     this.#log = options.log ?? ((msg, data) => (data === undefined ? console.error(msg) : console.error(msg, data)));
@@ -98,19 +115,69 @@ export class HandoffSite {
 
   #onRecord(record: EventRecord): void {
     const event = record.event;
-    if (event.type !== "handoff.recorded" || event.handoff.omittedTurnIds.length === 0) return;
+    if (event.type !== "handoff.recorded") return;
+    const handoff = event.handoff;
+    const id = handoff.id;
+    const trySummary = this.#summarize !== undefined && shouldSummarizeHandoff(handoff, this.#summaryThreshold);
+    const tryJudge = handoff.omittedTurnIds.length > 0 && this.#judge.enabled("handoff");
+    if (!trySummary && !tryJudge) return;
+
+    const run = this.#process(handoff, trySummary, tryJudge)
+      .catch((err: unknown) => this.#log("[handoff-site] refine failed", err))
+      .finally(() => this.#pending.delete(id));
+    this.#pending.set(id, run);
+  }
+
+  async #process(handoff: Handoff, trySummary: boolean, tryJudge: boolean): Promise<void> {
+    if (trySummary && this.#summarize !== undefined) {
+      const ok = await this.#summarizeBrief(handoff, this.#summarize);
+      if (ok) return;
+    }
+    if (!tryJudge) return;
+    let built: { question: PerItemQuestion; rest: HandoffItem[] } | undefined;
     try {
-      if (!this.#judge.enabled("handoff")) return;
-      // built now, against the model the handoff was selected from
-      const built = buildHandoffQuestion(this.#engine.getModel(), event.handoff);
-      if (built === undefined) return;
-      const id = event.handoff.id;
-      const run = this.#refine(event.handoff, built.question, built.rest)
-        .catch((err: unknown) => this.#log("[handoff-site] refine failed", err))
-        .finally(() => this.#pending.delete(id));
-      this.#pending.set(id, run);
+      built = buildHandoffQuestion(this.#engine.getModel(), handoff);
     } catch (err) {
       this.#log("[handoff-site] could not build the question", err);
+      return;
+    }
+    if (built === undefined) return;
+    await this.#refine(handoff, built.question, built.rest);
+  }
+
+  async #summarizeBrief(handoff: Handoff, summarize: HandoffSummarizer): Promise<boolean> {
+    const model = this.#engine.getModel();
+    const built = buildSummaryRequest(model, handoff);
+    if (built === undefined) return false;
+    let result: { text: string; model?: string | undefined };
+    try {
+      result = await summarize(built.request);
+    } catch (err) {
+      this.#log("[handoff-site] summary failed; falling back to verbatim", err);
+      return false;
+    }
+    const body = result.text.trim();
+    if (body === "") return false;
+    const sourceTitle = model.threads[handoff.sourceThreadId]?.title ?? "";
+    const text = formatSummaryHandoff(handoff, sourceTitle, built.allTurnIds.length, body);
+    try {
+      await this.#engine.dispatch({
+        type: "handoff.refine",
+        handoffId: handoff.id,
+        text,
+        coveredTurnIds: built.allTurnIds,
+        omittedTurnIds: [],
+        mode: "summary",
+        ...(result.model !== undefined ? { summaryModel: result.model } : {}),
+      });
+      return true;
+    } catch (err) {
+      if (!(err instanceof CommandError) || err.code !== "conflict") throw err;
+      if (!this.#loggedConflict) {
+        this.#loggedConflict = true;
+        this.#log("[handoff-site] refine arrived after delivery; the recency selection was used", err.message);
+      }
+      return true;
     }
   }
 

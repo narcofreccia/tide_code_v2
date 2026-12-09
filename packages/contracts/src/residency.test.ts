@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applyRecord, emptyReadModel, isResidentActivity, mergeActivities, replay, residentModel, threadActivitiesOf, type Activity, type EventRecord } from "./index.ts";
+import { applyRecord, compactSnapshotBodies, emptyReadModel, isResidentActivity, mergeActivities, replay, residentModel, threadActivitiesOf, type Activity, type EventRecord } from "./index.ts";
 
 const rec = (seq: number, event: EventRecord["event"]): EventRecord => ({ seq, ts: seq, event });
 const tool = (id: string, turnId: string, status: "running" | "ok", updatedAt = 1): Activity =>
@@ -62,5 +62,43 @@ describe("activity residency", () => {
     expect(merged).not.toBe(held);
     expect(merged["a1"]?.updatedAt).toBe(6);
     expect(Object.keys(merged)).toEqual(["a1", "a2"]);
+  });
+
+  it("compactSnapshotBodies compacts settled reasoning, delivered handoffs, and non-proposed plans only", () => {
+    const longReasoning = "r".repeat(400);
+    const longHandoff = "h".repeat(500);
+    const longPlan = "p".repeat(500);
+    const m = replay(base(), [
+      rec(10, { type: "assistant.reasoning-delta", turnId: "u1", threadId: "t1", messageId: "a-settled", delta: longReasoning, at: 10 }),
+      rec(11, { type: "assistant.reasoning-delta", turnId: "u2", threadId: "t1", messageId: "a-live", delta: longReasoning, at: 11 }),
+      rec(12, {
+        type: "handoff.recorded",
+        handoff: { id: "h-done", threadId: "t1", sourceThreadId: "t1", toProvider: "codex", strategy: "full", coveredTurnIds: ["u1"], omittedTurnIds: [], text: longHandoff, createdAt: 12 },
+      }),
+      rec(13, {
+        type: "handoff.recorded",
+        handoff: { id: "h-pending", threadId: "t1", sourceThreadId: "t1", toProvider: "antigravity", strategy: "full", coveredTurnIds: ["u1"], omittedTurnIds: [], text: longHandoff, createdAt: 13 },
+      }),
+      rec(14, { type: "plan.proposed", plan: { id: "pl-done", threadId: "t1", turnId: "u1", markdown: longPlan, status: "implemented", createdAt: 14, updatedAt: 14 } }),
+      rec(15, { type: "plan.proposed", plan: { id: "pl-open", threadId: "t1", turnId: "u2", markdown: longPlan, status: "proposed", createdAt: 15, updatedAt: 15 } }),
+    ]);
+    // mark settled message non-streaming
+    m.messages["a-settled"] = { ...m.messages["a-settled"]!, streaming: false };
+    const compacted = compactSnapshotBodies(m);
+    expect(compacted.messages["a-settled"]?.reasoningCompacted).toBe(true);
+    expect(compacted.messages["a-settled"]?.reasoning?.length).toBeLessThanOrEqual(200);
+    expect(compacted.messages["a-live"]?.reasoningCompacted).toBeUndefined();
+    expect(compacted.messages["a-live"]?.reasoning).toBe(longReasoning);
+    // h-done is no longer pendingHandoffId (replaced by h-pending) -> compacted; h-pending stays intact
+    expect(compacted.handoffs["h-done"]?.textCompacted).toBe(true);
+    expect(compacted.handoffs["h-done"]?.text.length).toBeLessThanOrEqual(240);
+    expect(compacted.handoffs["h-pending"]?.textCompacted).toBeUndefined();
+    expect(compacted.handoffs["h-pending"]?.text).toBe(longHandoff);
+    // proposed plan stays intact; implemented plan is compacted
+    expect(compacted.plans["pl-open"]?.markdownCompacted).toBeUndefined();
+    expect(compacted.plans["pl-open"]?.markdown).toBe(longPlan);
+    expect(compacted.plans["pl-done"]?.markdownCompacted).toBe(true);
+    expect(compacted.plans["pl-done"]?.markdown.length).toBeLessThanOrEqual(240);
+    expect(residentModel(m, { compactBodies: true }).messages["a-settled"]?.reasoningCompacted).toBe(true);
   });
 });

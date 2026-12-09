@@ -355,6 +355,46 @@ describe("PtyManager owners, env, commands and stop (fake backend)", () => {
     expect(fake.handles.map((h) => h.signals)).toEqual([["SIGINT"], ["SIGINT"]]);
     expect(ptys.pids("run:p1")).toEqual([]);
   });
+
+  it("coalesces rapid output chunks, preserves split UTF-16 surrogates, and supports incremental afterSeq attach", async () => {
+    const fake = fakeBackend();
+    const scheduled: (() => void)[] = [];
+    const schedule = (fn: () => void): (() => void) => {
+      scheduled.push(fn);
+      return () => {
+        const idx = scheduled.indexOf(fn);
+        if (idx >= 0) scheduled.splice(idx, 1);
+      };
+    };
+    const ptys = new PtyManager({ backend: fake.backend, coalesceSchedule: schedule, scrollbackBytes: 12, coalesceMs: 16 });
+    const ptyId = await ptys.create({ ownerId: "th-1", cwd: "/tmp", cols: 80, rows: 24 });
+    const h = fake.handles[0]!;
+
+    const sink1 = new Sink();
+    ptys.attach(ptyId, sink1.emit);
+
+    // Emit a split emoji ("😀" = \uD83D + \uDE00) across two flushes
+    h.data("hi\uD83D");
+    expect(sink1.chunks).toHaveLength(0); // held in coalesce window
+    scheduled.shift()?.();
+    expect(sink1.chunks).toEqual([{ kind: "data", data: "hi", seq: 1 }]);
+
+    h.data("\uDE00!");
+    scheduled.shift()?.();
+    expect(sink1.chunks[1]).toEqual({ kind: "data", data: "😀!", seq: 2 });
+
+    // Incremental attach after seq=1 only gets seq=2
+    const inc = new Sink();
+    ptys.attach(ptyId, inc.emit, { afterSeq: 1 });
+    expect(inc.chunks).toEqual([{ kind: "data", data: "😀!", seq: 2 }]);
+
+    // Overflow the 12-byte ring so seq=1 is evicted -> afterSeq=0 triggers reset: true
+    h.data("1234567890ab");
+    scheduled.shift()?.();
+    const full = new Sink();
+    ptys.attach(ptyId, full.emit, { afterSeq: 0 });
+    expect(full.chunks).toEqual([{ kind: "data", data: "1234567890ab", seq: 3, reset: true }]);
+  });
 });
 
 describe("killProcessTree", () => {

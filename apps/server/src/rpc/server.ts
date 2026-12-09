@@ -304,7 +304,13 @@ export async function startServer(deps: ServerDeps): Promise<ServerHandle> {
     config.tls,
   );
 
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({
+    noServer: true,
+    perMessageDeflate: {
+      threshold: 1024,
+      zlibDeflateOptions: { level: 3 },
+    },
+  });
   const alive = new WeakMap<WebSocket, boolean>();
 
   /** null = rejected; otherwise the connection's privileges. */

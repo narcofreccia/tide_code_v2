@@ -1,28 +1,56 @@
 import { memo } from "react";
 import { selectThreadTurns } from "@tide/client";
 import type { Thread } from "@tide/contracts";
+import { updateThread } from "../../lib/threadActions.ts";
 import { useModel } from "../../state/model.ts";
 import { useThreadHarnessLabel } from "../../state/providers.ts";
+import { Button } from "../ui/Button.tsx";
 import styles from "./Composer.module.css";
 
 /**
- * Shown once the thread has turns and its provider differs from the one that ran
- * the last turn (or a handoff is already pending): the next turn gets a text
- * handoff, not the native session. `selectThreadTurns` is memoized on the turns
- * map, so the boolean selector costs nothing on streaming deltas.
+ * Shown once the thread has turns and either:
+ * 1. a context handoff is pending (cross-provider swap or heavy same-provider model swap), or
+ * 2. the model changed on the same provider while keeping the live session — offering a one-click
+ *    "Hand off to fresh session" override so the user never has to pay an unwanted cold-cache re-read.
  */
 export const ProviderSwitchHint = memo(function ProviderSwitchHint({ thread }: { thread: Thread }) {
-  const switched = useModel((s) => {
+  const pendingHandoff = useModel((s) =>
+    thread.pendingHandoffId === undefined ? undefined : s.model.handoffs[thread.pendingHandoffId],
+  );
+  const lastTurn = useModel((s) => {
     const turns = selectThreadTurns(s.model, thread.id);
-    const last = turns[turns.length - 1];
-    if (!last) return false;
-    return thread.pendingHandoffId !== undefined || (last.provider !== undefined && last.provider !== thread.provider);
+    return turns[turns.length - 1];
   });
   const label = useThreadHarnessLabel(thread);
-  if (!switched) return null;
+
+  if (!lastTurn) return null;
+
+  const providerSwitched = lastTurn.provider !== undefined && lastTurn.provider !== thread.provider;
+  if (pendingHandoff !== undefined || providerSwitched) {
+    const modeNote =
+      pendingHandoff?.mode === "summary"
+        ? `Compact handoff brief ready for ${label} (fresh session)`
+        : `History will be handed over to ${label} as a compact handoff`;
+    return <p className={styles.switchHint}>{modeNote}</p>;
+  }
+
+  const modelSwitched =
+    thread.status !== "running" &&
+    lastTurn.model !== undefined &&
+    thread.model !== undefined &&
+    thread.model !== "" &&
+    lastTurn.model !== thread.model;
+  if (!modelSwitched) return null;
+
   return (
     <p className={styles.switchHint}>
-      History will be handed over to {label} as text (lossy: no tool state)
+      Switched model on live session ({lastTurn.model} → {thread.model}).{" "}
+      <Button
+        variant="link"
+        onClick={() => updateThread(thread.id, { handoffMode: "handoff" })}
+      >
+        Hand off to fresh session instead
+      </Button>
     </p>
   );
 });

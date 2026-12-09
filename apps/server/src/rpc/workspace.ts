@@ -230,7 +230,9 @@ export function registerWorkspaceHandlers(router: RpcRouter, services: Workspace
     return { ptyId };
   });
 
-  router.registerStream("pty.attach", async (input, _ctx, emit) => ptys.attach(input.ptyId, emit));
+  router.registerStream("pty.attach", async (input, _ctx, emit) =>
+    ptys.attach(input.ptyId, emit, input.afterSeq === undefined ? undefined : { afterSeq: input.afterSeq }),
+  );
 
   router.register("pty.write", async (input) => {
     ptys.write(input.ptyId, input.data);

@@ -1,5 +1,5 @@
 import { Type, type Static } from "typebox";
-import { Activity, ApprovalDecision, BoardColumn, CheckpointStats, ExpertSpec, ExpertsPhase, ImageInput, InteractionMode, Limited, LinkAccess, MergeStrategy, ProviderKind, PullRequest, Quota, QuotaScope, QuotaState, LimitWindow, RateLimit, RuntimeMode, Schedule, SettleReason, StoredImage, Team, Triage, TurnUsage, HandoffJudge, Verdict, AttachmentRef, ProjectIcon, RunStack, RepoIdentity, TaskThreadMode } from "./domain.ts";
+import { Activity, ApprovalDecision, BoardColumn, CheckpointStats, ExpertSpec, ExpertsPhase, ImageInput, InteractionMode, Limited, LinkAccess, MergeStrategy, ProviderKind, PullRequest, Quota, QuotaScope, QuotaState, LimitWindow, RateLimit, RuntimeMode, Schedule, SettleReason, StoredImage, Team, Triage, TurnUsage, HandoffJudge, HandoffMode, Verdict, AttachmentRef, ProjectIcon, RunStack, RepoIdentity, TaskThreadMode } from "./domain.ts";
 
 // Commands = validated intents. ClientCommand may arrive over RPC; InternalCommand is
 // issued only by server reactors (driver ingestion) and is rejected at the RPC boundary.
@@ -98,6 +98,8 @@ export const ThreadUpdate = Type.Object({
   providerId: Type.Optional(Type.String()),
   /** R8: "" clears it (harness default) */
   effort: Type.Optional(Type.String()),
+  /** same-provider model swap override: `handoff` starts a fresh session with a handoff brief, `keep` keeps the live session */
+  handoffMode: Type.Optional(Type.Union([Type.Literal("keep"), Type.Literal("handoff")])),
 });
 /** R5: bring an archived thread back (its worktree is not recreated; the branch is still there) */
 export const ThreadUnarchive = Type.Object({ type: Type.Literal("thread.unarchive"), commandId: CommandId, threadId: Type.String() });
@@ -440,14 +442,16 @@ export const JudgeRecord = Type.Object({
   target: Type.Object({ kind: Type.Union([Type.Literal("thread"), Type.Literal("approval"), Type.Literal("experts")]), id: Type.String() }),
   verdict: Verdict,
 });
-/** R6: the handoff judge replaces a pending handoff's selection; refused once the handoff was delivered */
+/** R6+: replaces a pending handoff's text/selection (judge ranking or LLM brief); refused once delivered */
 export const HandoffRefine = Type.Object({
   type: Type.Literal("handoff.refine"),
   handoffId: Type.String(),
   text: Type.String(),
   coveredTurnIds: Type.Array(Type.String()),
   omittedTurnIds: Type.Array(Type.String()),
-  judge: HandoffJudge,
+  judge: Type.Optional(HandoffJudge),
+  mode: Type.Optional(HandoffMode),
+  summaryModel: Type.Optional(Type.String()),
 });
 /** provider reactor: the harness cannot steer (no cap, no live turn, or it refused) — the message becomes a queued turn instead */
 export const SteerFallback = Type.Object({ type: Type.Literal("steer.fallback"), messageId: Type.String(), reason: Type.String() });

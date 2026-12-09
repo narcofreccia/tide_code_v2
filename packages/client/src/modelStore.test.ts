@@ -63,7 +63,7 @@ describe("createModelStore", () => {
 
     h.setStatus("open");
     expect(h.streamCalls).toHaveLength(1);
-    expect(h.streamCalls[0]?.params).toEqual({ scope: "resident" });
+    expect(h.streamCalls[0]?.params).toEqual({ scope: "resident", compactBodies: true });
 
     h.streamCalls[0]?.push(snapshot({ ...emptyReadModel(), seq: 5 }));
     h.streamCalls[0]?.push(projectCreated(6, "p1"));
@@ -95,7 +95,7 @@ describe("createModelStore", () => {
     h.setStatus("open");
 
     expect(h.streamCalls).toHaveLength(2);
-    expect(h.streamCalls[1]?.params).toEqual({ fromSeq: 6, scope: "resident" });
+    expect(h.streamCalls[1]?.params).toEqual({ fromSeq: 6, scope: "resident", compactBodies: true });
 
     h.streamCalls[1]?.push(projectCreated(7, "p2"));
     expect(store.getState().model.seq).toBe(7);

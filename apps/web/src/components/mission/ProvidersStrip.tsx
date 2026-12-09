@@ -45,7 +45,9 @@ export function rosterSummary(providers: ProviderStatusDto[], loading: boolean):
 export function ProvidersStrip() {
   const { providers, loading } = useProviderRoster();
   // the subscription is shared: the worst status across that harness's threads
-  const limits = selectProviderRateLimits(useModel((s) => s.model));
+  useModel((s) => s.model.threads);
+  useModel((s) => s.model.limits);
+  const limits = selectProviderRateLimits(useModel.getState().model);
   const [expanded, setExpanded] = useState(false);
   const showSettings = useUi((s) => s.showSettings);
   const setSettingsSection = useUi((s) => s.setSettingsSection);

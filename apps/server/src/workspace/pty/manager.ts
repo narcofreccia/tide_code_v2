@@ -8,6 +8,9 @@ import type { PtyBackend, PtyExit, PtyHandle, PtyInfo } from "./types.ts";
 
 /** Per-terminal replay buffer handed to every new attach. */
 export const SCROLLBACK_BYTES = 512 * 1024;
+/** Live output coalescing window (ms) and size cap (chars) before fanning out to WS listeners. */
+export const PTY_COALESCE_MS = 16;
+export const PTY_COALESCE_MAX_CHARS = 16 * 1024;
 /** A dead terminal stays listable this long so the UI can show its exit. */
 export const REAP_AFTER_MS = 5 * 60_000;
 /** A spec's `command` is typed once the shell printed something, or after this long. */
@@ -35,6 +38,10 @@ export interface PtyManagerOptions {
   stopPollMs?: number;
   /** a shell's live child pids (default: a `ps` walk) */
   children?: (pid: number) => Promise<number[]>;
+  /** output coalescing window in ms (default 16; 0 disables coalescing) */
+  coalesceMs?: number;
+  /** injectable timer for the output coalescer (separate from `schedule` used by commandDelayMs) */
+  coalesceSchedule?: (fn: () => void, ms: number) => () => void;
 }
 
 /** A terminal to open. `ownerId` is a thread id, or `run:<projectId>` for run-stack services. */
@@ -52,14 +59,30 @@ export interface PtyCreateSpec {
   label?: string;
 }
 
+interface ScrollbackChunk {
+  seq: number;
+  data: string;
+  bytes: number;
+}
+
 interface Entry {
   id: string;
   ownerId: string;
   label: string | undefined;
   handle: PtyHandle;
   exited: Promise<void>;
-  scrollback: string[];
+  scrollback: ScrollbackChunk[];
   scrollbackBytes: number;
+  /** monotonic chunk sequence number; increments on each flushed output chunk */
+  seq: number;
+  /** seq immediately preceding `scrollback[0]` (0 while nothing has been evicted) */
+  baseSeq: number;
+  /** pending coalesced output waiting for the 16ms timer or size cap */
+  pending: string[];
+  pendingChars: number;
+  /** trailing unpaired UTF-16 high surrogate held until the next chunk arrives */
+  pendingSurrogate: string;
+  cancelCoalesce: (() => void) | undefined;
   listeners: Set<(chunk: PtyChunk) => void>;
   title: string | undefined;
   fallbackTitle: string;
@@ -106,6 +129,8 @@ export class PtyManager {
   #commandDelayMs: number;
   #stopPollMs: number;
   #children: (pid: number) => Promise<number[]>;
+  #coalesceMs: number;
+  #coalesceSchedule: (fn: () => void, ms: number) => () => void;
   #ptys = new Map<string, Entry>();
   #announced = false;
 
@@ -121,6 +146,8 @@ export class PtyManager {
     this.#commandDelayMs = options.commandDelayMs ?? COMMAND_DELAY_MS;
     this.#stopPollMs = Math.max(1, options.stopPollMs ?? STOP_POLL_MS);
     this.#children = options.children ?? childPids;
+    this.#coalesceMs = options.coalesceMs ?? PTY_COALESCE_MS;
+    this.#coalesceSchedule = options.coalesceSchedule ?? realSchedule;
   }
 
   create(spec: PtyCreateSpec): Promise<string>;
@@ -183,6 +210,12 @@ export class PtyManager {
       exited,
       scrollback: [],
       scrollbackBytes: 0,
+      seq: 0,
+      baseSeq: 0,
+      pending: [],
+      pendingChars: 0,
+      pendingSurrogate: "",
+      cancelCoalesce: undefined,
       listeners: new Set(),
       title: undefined,
       fallbackTitle: basename(file),
@@ -195,12 +228,12 @@ export class PtyManager {
     const typeCommand = this.#commandTyper(entry, spec.command);
     handle.onData((data) => {
       this.#readTitle(entry, data);
-      this.#append(entry, data);
-      for (const listener of [...entry.listeners]) listener({ kind: "data", data });
+      this.#enqueueOutput(entry, data);
       typeCommand();
     });
     handle.onExit((exit) => {
       if (!entry.alive) return;
+      this.#flushPending(entry, true);
       entry.alive = false;
       entry.exit = exit;
       const chunk: PtyChunk = { kind: "exit", ...exit };
@@ -214,11 +247,25 @@ export class PtyManager {
     return id;
   }
 
-  /** Replays the scrollback as one chunk, then streams. Returns the detach function. */
-  attach(ptyId: string, emit: (chunk: PtyChunk) => void): () => void {
+  /**
+   * Replays the scrollback as one chunk (or only chunks newer than `afterSeq` when still in the
+   * ring buffer), then streams live output. Returns the detach function.
+   */
+  attach(ptyId: string, emit: (chunk: PtyChunk) => void, options?: { afterSeq?: number | undefined }): () => void {
     const entry = this.#require(ptyId);
-    const replay = entry.scrollback.join("");
-    if (replay !== "") emit({ kind: "data", data: replay });
+    this.#flushPending(entry, false);
+    const afterSeq = options?.afterSeq;
+    const incremental = afterSeq !== undefined && afterSeq >= entry.baseSeq && afterSeq <= entry.seq;
+    const replay = incremental
+      ? entry.scrollback
+          .filter((c) => c.seq > afterSeq)
+          .map((c) => c.data)
+          .join("")
+      : entry.scrollback.map((c) => c.data).join("");
+    const reset = afterSeq !== undefined && !incremental;
+    if (replay !== "" || reset) {
+      emit({ kind: "data", data: replay, seq: entry.seq, ...(reset ? { reset: true } : {}) });
+    }
     if (!entry.alive) {
       emit({ kind: "exit", ...(entry.exit ?? {}) });
       return () => undefined;
@@ -355,6 +402,8 @@ export class PtyManager {
   /** Kills every terminal; called when the server closes. */
   closeAll(): void {
     for (const entry of this.#ptys.values()) {
+      entry.cancelCoalesce?.();
+      entry.cancelCoalesce = undefined;
       if (entry.reaper !== undefined) clearTimeout(entry.reaper);
       entry.listeners.clear();
       if (!entry.alive) continue;
@@ -393,12 +442,62 @@ export class PtyManager {
     });
   }
 
-  #append(entry: Entry, data: string): void {
-    entry.scrollback.push(data);
-    entry.scrollbackBytes += Buffer.byteLength(data, "utf8");
+  #enqueueOutput(entry: Entry, raw: string): void {
+    if (raw === "") return;
+    entry.pending.push(raw);
+    entry.pendingChars += raw.length;
+    if (this.#coalesceMs <= 0 || entry.pendingChars >= PTY_COALESCE_MAX_CHARS) {
+      this.#flushPending(entry, false);
+      return;
+    }
+    if (entry.cancelCoalesce === undefined) {
+      entry.cancelCoalesce = this.#coalesceSchedule(() => this.#flushPending(entry, false), this.#coalesceMs);
+    }
+  }
+
+  #flushPending(entry: Entry, final: boolean): void {
+    entry.cancelCoalesce?.();
+    entry.cancelCoalesce = undefined;
+    if (entry.pending.length === 0 && (!final || entry.pendingSurrogate === "")) return;
+    let data = entry.pendingSurrogate + entry.pending.join("");
+    entry.pending = [];
+    entry.pendingChars = 0;
+    entry.pendingSurrogate = "";
+    if (!final && data.length > 0) {
+      const last = data.charCodeAt(data.length - 1);
+      if (last >= 0xd800 && last <= 0xdbff) {
+        entry.pendingSurrogate = data.slice(-1);
+        data = data.slice(0, -1);
+      }
+    }
+    if (data === "") return;
+    const seq = ++entry.seq;
+    this.#append(entry, seq, data);
+    const chunk: PtyChunk = { kind: "data", data, seq };
+    for (const listener of [...entry.listeners]) listener(chunk);
+  }
+
+  #append(entry: Entry, seq: number, data: string): void {
+    let text = data;
+    let bytes = Buffer.byteLength(text, "utf8");
+    if (bytes > this.#scrollbackBytes && this.#scrollbackBytes > 0) {
+      // keep only the tail that fits the ring cap (single oversized coalesced chunk)
+      const buf = Buffer.from(text, "utf8");
+      text = buf.subarray(buf.length - this.#scrollbackBytes).toString("utf8");
+      bytes = Buffer.byteLength(text, "utf8");
+      // everything before this tail is lost from the ring
+      entry.baseSeq = seq - 1;
+      entry.scrollback = [];
+      entry.scrollbackBytes = 0;
+    }
+    entry.scrollback.push({ seq, data: text, bytes });
+    entry.scrollbackBytes += bytes;
     while (entry.scrollbackBytes > this.#scrollbackBytes && entry.scrollback.length > 1) {
       const dropped = entry.scrollback.shift();
-      entry.scrollbackBytes -= Buffer.byteLength(dropped ?? "", "utf8");
+      if (dropped !== undefined) {
+        entry.scrollbackBytes -= dropped.bytes;
+        entry.baseSeq = dropped.seq;
+      }
     }
   }
 

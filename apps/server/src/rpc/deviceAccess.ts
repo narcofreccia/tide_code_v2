@@ -62,6 +62,7 @@ export const METHOD_ACCESS: Record<keyof typeof rpcMethods, AccessNeeded> = {
   "thread.terminalCommand": "full",
   "model.subscribe": "limited",
   "thread.activities": "limited",
+  "thread.itemBody": "limited",
   "model.get": "limited",
   unsubscribe: "limited",
   cancel: "limited",

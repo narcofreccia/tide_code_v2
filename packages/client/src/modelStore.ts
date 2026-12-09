@@ -44,6 +44,8 @@ export interface ModelStore {
   mergeActivities?(activities: readonly Activity[]): void;
   /** R24: forget these activities (pruning a thread the user left); one map copy. */
   dropActivities?(ids: ReadonlySet<string>): void;
+  /** Hydrates a compacted reasoning / handoff / plan body back into the local read model. */
+  hydrateItemBody?(kind: "reasoning" | "handoff" | "plan", id: string, text: string): void;
   /** stop following the connection and cancel the live subscription */
   dispose(): void;
 }
@@ -103,8 +105,10 @@ export function createModelStore(conn: ModelStoreConnection, opts: ModelStoreOpt
 
   const startSubscription = (): void => {
     if (disposed || sub) return;
-    // R24: resident scope — activities of settled turns are fetched per thread (`thread.activities`)
-    const params = hasSnapshot ? { fromSeq: state.model.seq, scope: "resident" as const } : { scope: "resident" as const };
+    // R24: resident scope + compactBodies — settled activities & large collapsed bodies hydrate on demand
+    const params = hasSnapshot
+      ? { fromSeq: state.model.seq, scope: "resident" as const, compactBodies: true }
+      : { scope: "resident" as const, compactBodies: true };
     const handle = conn.stream("model.subscribe", params, onChunk);
     sub = handle;
     handle.done
@@ -163,6 +167,29 @@ export function createModelStore(conn: ModelStoreConnection, opts: ModelStoreOpt
         delete next[id];
       }
       if (next !== undefined) setModelBatched({ ...state.model, activities: next });
+    },
+    hydrateItemBody(kind, id, text) {
+      if (kind === "reasoning") {
+        const prev = state.model.messages[id];
+        if (!prev) return;
+        const next = { ...prev, reasoning: text };
+        delete next.reasoningCompacted;
+        setModelBatched({ ...state.model, messages: { ...state.model.messages, [id]: next } });
+        return;
+      }
+      if (kind === "handoff") {
+        const prev = state.model.handoffs[id];
+        if (!prev) return;
+        const next = { ...prev, text };
+        delete next.textCompacted;
+        setModelBatched({ ...state.model, handoffs: { ...state.model.handoffs, [id]: next } });
+        return;
+      }
+      const prev = state.model.plans[id];
+      if (!prev) return;
+      const next = { ...prev, markdown: text };
+      delete next.markdownCompacted;
+      setModelBatched({ ...state.model, plans: { ...state.model.plans, [id]: next } });
     },
     dispose() {
       disposed = true;

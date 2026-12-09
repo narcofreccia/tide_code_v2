@@ -62,4 +62,27 @@ describe("R24 activity residency over RPC", () => {
     await connection.handleRequest("r2", "thread.activities", { threadId: "missing", turnIds: [] });
     expect(JSON.stringify(frames.find((f) => f.id === "r2"))).toContain("not-found");
   });
+
+  it("compactBodies compacts settled reasoning on subscribe and thread.itemBody hydrates it", async () => {
+    const { engine, threadId, turnIds, frames, connection } = await setup();
+    const longReasoning = "thinking ".repeat(60);
+    // attach reasoning to settled turn u0
+    await engine.dispatch({ type: "turn.request", threadId, text: "third" });
+    await engine.dispatch({ type: "turn.settle", turnId: turnIds[1]!, status: "completed" });
+    const third = Object.values(engine.getModel().turns).find((t) => !turnIds.includes(t.id))!;
+    await engine.dispatch({ type: "turn.start", turnId: third.id, provider: "claude" });
+    await engine.dispatch({ type: "assistant.reasoning.append", turnId: third.id, messageId: "m-reason", delta: longReasoning });
+    await engine.dispatch({ type: "turn.settle", turnId: third.id, status: "completed" });
+
+    await connection.handleRequest("s2", "model.subscribe", { scope: "resident", compactBodies: true });
+    const snap = frames.flatMap((f) => ("chunk" in f && f.id === "s2" ? [f.chunk as ModelChunk] : []))[0];
+    if (snap?.kind !== "snapshot") throw new Error("expected snapshot");
+    expect(snap.model.messages["m-reason"]?.reasoningCompacted).toBe(true);
+    expect(snap.model.messages["m-reason"]?.reasoning?.length).toBeLessThan(longReasoning.length);
+
+    await connection.handleRequest("b1", "thread.itemBody", { kind: "reasoning", id: "m-reason" });
+    const bodyFrame = frames.find((f) => f.id === "b1");
+    if (!bodyFrame || !("result" in bodyFrame)) throw new Error("expected result");
+    expect((bodyFrame.result as { text: string }).text).toBe(longReasoning);
+  });
 });

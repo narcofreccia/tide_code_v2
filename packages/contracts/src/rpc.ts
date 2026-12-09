@@ -367,7 +367,14 @@ export const SearchMatch = Type.Object({
 export type SearchMatch = Static<typeof SearchMatch>;
 
 export const PtyChunk = Type.Union([
-  Type.Object({ kind: Type.Literal("data"), data: Type.String() }),
+  Type.Object({
+    kind: Type.Literal("data"),
+    data: Type.String(),
+    /** monotonic per-pty sequence number after this chunk (used by incremental `pty.attach`) */
+    seq: Type.Optional(Type.Number()),
+    /** true when `afterSeq` fell behind the scrollback ring and the server replayed from scratch */
+    reset: Type.Optional(Type.Boolean()),
+  }),
   Type.Object({ kind: Type.Literal("exit"), code: Type.Optional(Type.Number()), signal: Type.Optional(Type.String()) }),
 ]);
 export type PtyChunk = Static<typeof PtyChunk>;
@@ -656,6 +663,11 @@ export const rpcMethods = {
        * Live events are the same in both scopes. Default `full`.
        */
       scope: Type.Optional(Type.Union([Type.Literal("full"), Type.Literal("resident")])),
+      /**
+       * Preview-compact settled reasoning, delivered handoff bodies, and non-proposed plan markdown
+       * in the initial snapshot; clients hydrate on expand with `thread.itemBody`.
+       */
+      compactBodies: Type.Optional(Type.Boolean()),
     }),
     ModelChunk,
   ),
@@ -666,6 +678,14 @@ export const rpcMethods = {
   "thread.activities": unary(
     Type.Object({ threadId: Type.String(), turnIds: Type.Array(Type.String(), { maxItems: 500 }) }),
     Type.Object({ seq: Type.Number(), activities: Type.Array(Activity) }),
+  ),
+  /** Hydrates the full body of a settled reasoning, delivered handoff, or settled plan compacted in a cold snapshot. */
+  "thread.itemBody": unary(
+    Type.Object({
+      kind: Type.Union([Type.Literal("reasoning"), Type.Literal("handoff"), Type.Literal("plan")]),
+      id: Type.String(),
+    }),
+    Type.Object({ text: Type.String() }),
   ),
   "model.get": unary(Type.Object({}), ReadModel),
   "unsubscribe": unary(Type.Object({ id: Type.String() }), Type.Object({ ok: Type.Boolean() })),
@@ -759,8 +779,8 @@ export const rpcMethods = {
     }),
     Type.Object({ ptyId: Type.String() }),
   ),
-  /** attaches to a pty: replays the scrollback buffer, then streams output until exit */
-  "pty.attach": stream(Type.Object({ ptyId: Type.String() }), PtyChunk),
+  /** attaches to a pty: replays the scrollback buffer (or only chunks after `afterSeq`), then streams output until exit */
+  "pty.attach": stream(Type.Object({ ptyId: Type.String(), afterSeq: Type.Optional(Type.Number()) }), PtyChunk),
   "pty.write": unary(Type.Object({ ptyId: Type.String(), data: Type.String() }), Type.Object({ ok: Type.Boolean() })),
   "pty.resize": unary(Type.Object({ ptyId: Type.String(), cols: Type.Number(), rows: Type.Number() }), Type.Object({ ok: Type.Boolean() })),
   "pty.kill": unary(Type.Object({ ptyId: Type.String() }), Type.Object({ ok: Type.Boolean() })),

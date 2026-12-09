@@ -111,7 +111,9 @@ function ProjectChip({ group, active }: { group: RepoGroup; active: boolean }) {
 
 function ProjectSelect({ groups, scope }: { groups: readonly RepoGroup[]; scope: readonly string[] }) {
   const clearProjectFilter = useUi((s) => s.clearProjectFilter);
-  const model = useModel((s) => s.model);
+  // groupCounts only reads threads: skip streaming message/activity deltas
+  useModel((s) => s.model.threads);
+  const model = useModel.getState().model;
   const [menu, setMenu] = useState<MenuPosition | undefined>(undefined);
 
   const activeGroups = groups.filter((g) => g.projects.some((p) => scope.includes(p.id)));

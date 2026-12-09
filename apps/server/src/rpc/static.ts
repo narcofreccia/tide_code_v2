@@ -1,7 +1,8 @@
 import { createReadStream } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
-import type { ServerResponse } from "node:http";
+import type { IncomingHttpHeaders, ServerResponse } from "node:http";
+import { COMPRESS_MIN_BYTES, createCompressor, etagMatches, isCompressibleMime, negotiateEncoding } from "./httpCompression.ts";
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -29,11 +30,12 @@ export function mimeOf(path: string): string {
   return MIME[extname(path).toLowerCase()] ?? "application/octet-stream";
 }
 
-async function fileIn(root: string, path: string): Promise<string | undefined> {
+async function fileIn(root: string, path: string): Promise<{ path: string; size: number; mtimeMs: number } | undefined> {
   try {
     const real = await realpath(path);
     if (real !== root && !real.startsWith(root + sep)) return undefined; // symlink out of the web root
-    return (await stat(real)).isFile() ? real : undefined;
+    const info = await stat(real);
+    return info.isFile() ? { path: real, size: info.size, mtimeMs: Math.trunc(info.mtimeMs) } : undefined;
   } catch {
     return undefined;
   }
@@ -43,9 +45,16 @@ async function fileIn(root: string, path: string): Promise<string | undefined> {
  * Serves the built web client from `root`: exact files with their MIME type, never a directory
  * listing, and `index.html` for any other GET so client-side routes survive a reload. Hashed
  * assets are cached for a year; index.html never, so an upgrade is picked up at once.
+ * Negotiates `zstd` / `br` / `gzip` and conditional `ETag` / `304 Not Modified`.
  * Returns false when the request is not one it answers (non-GET, or a missing `/assets/…` file).
  */
-export async function serveStatic(root: string, method: string, pathname: string, res: ServerResponse): Promise<boolean> {
+export async function serveStatic(
+  root: string,
+  method: string,
+  pathname: string,
+  res: ServerResponse,
+  reqHeaders?: IncomingHttpHeaders,
+): Promise<boolean> {
   if (method !== "GET" && method !== "HEAD") return false;
   const realRoot = await realpath(root).catch(() => undefined);
   if (realRoot === undefined) return false;
@@ -64,24 +73,54 @@ export async function serveStatic(root: string, method: string, pathname: string
     file = await fileIn(realRoot, join(realRoot, "index.html"));
     if (file === undefined) return false;
   }
-  const isIndex = file === join(realRoot, "index.html");
+  const isIndex = file.path === join(realRoot, "index.html");
+  const contentType = mimeOf(file.path);
+  const etag = `W/"${file.size.toString(16)}-${file.mtimeMs.toString(16)}"`;
+  const cacheControl = isIndex
+    ? "no-cache"
+    : file.path.includes(`${sep}assets${sep}`)
+      ? "public, max-age=31536000, immutable"
+      : "public, max-age=300";
+
+  if (etagMatches(reqHeaders?.["if-none-match"], etag)) {
+    res.writeHead(304, { etag, "cache-control": cacheControl, vary: "Accept-Encoding" });
+    res.end();
+    return true;
+  }
+
+  const encoding =
+    file.size >= COMPRESS_MIN_BYTES && isCompressibleMime(contentType)
+      ? negotiateEncoding(reqHeaders?.["accept-encoding"])
+      : undefined;
+
   res.writeHead(200, {
-    "content-type": mimeOf(file),
-    "cache-control": isIndex ? "no-cache" : file.includes(`${sep}assets${sep}`) ? "public, max-age=31536000, immutable" : "public, max-age=300",
+    "content-type": contentType,
+    "cache-control": cacheControl,
+    etag,
     "x-content-type-options": "nosniff",
+    ...(encoding !== undefined ? { "content-encoding": encoding, vary: "Accept-Encoding" } : {}),
   });
   if (method === "HEAD") {
     res.end();
     return true;
   }
   await new Promise<void>((done) => {
-    const stream = createReadStream(file);
-    stream.on("error", () => {
+    const stream = createReadStream(file.path);
+    const finish = (): void => done();
+    const fail = (): void => {
       res.destroy();
       done();
-    });
-    stream.on("end", () => done());
-    stream.pipe(res);
+    };
+    stream.on("error", fail);
+    if (encoding !== undefined) {
+      const compressed = createCompressor(encoding);
+      compressed.on("error", fail);
+      compressed.on("end", finish);
+      stream.pipe(compressed).pipe(res);
+    } else {
+      stream.on("end", finish);
+      stream.pipe(res);
+    }
   });
   return true;
 }

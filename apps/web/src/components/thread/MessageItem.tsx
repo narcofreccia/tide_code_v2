@@ -6,6 +6,7 @@ import { formatDuration } from "../../lib/activity.ts";
 import { formatBytes } from "../../lib/images.ts";
 import { formatTokens } from "../../lib/glassBox.ts";
 import { useUi } from "../../state/ui.ts";
+import { useHydratedBody } from "../../state/itemBodies.ts";
 import { openFileTab } from "../../state/workbench.ts";
 import { cite } from "../../lib/cite.ts";
 import { Markdown } from "./Markdown.tsx";
@@ -27,9 +28,22 @@ import { STEER_FALLBACK_NOTE } from "./steerFallback.ts";
  * thinking and nothing else is on screen, then gets out of the way once the
  * answer starts — unless the reader has said otherwise.
  */
-function Reasoning({ text, auto }: { text: string; auto: boolean }) {
+function Reasoning({
+  messageId,
+  threadId,
+  text,
+  compacted,
+  auto,
+}: {
+  messageId: string;
+  threadId: string;
+  text: string;
+  compacted?: boolean | undefined;
+  auto: boolean;
+}) {
   const [override, setOverride] = useState<boolean | undefined>(undefined);
   const open = override ?? auto;
+  const hydrated = useHydratedBody("reasoning", messageId, threadId, compacted, open);
   return (
     <div className={styles.reasoning}>
       <button
@@ -41,7 +55,12 @@ function Reasoning({ text, auto }: { text: string; auto: boolean }) {
         <Chevron open={open} />
         {auto ? <LiveLabel text="Thinking…" /> : "Thinking"}
       </button>
-      {open ? <pre className={styles.reasoningBody}>{text}</pre> : null}
+      {open ? (
+        <pre className={styles.reasoningBody}>
+          {hydrated.loading ? `${text}\n\nLoading full reasoning…` : text}
+          {hydrated.error === undefined ? null : `\n\n(${hydrated.error})`}
+        </pre>
+      ) : null}
     </div>
   );
 }
@@ -251,7 +270,13 @@ export const MessageItem = memo(function MessageItem({ message, turn, showMeta, 
           </span>
         ) : null}
         {message.reasoning ? (
-          <Reasoning text={message.reasoning} auto={streaming && message.text === ""} />
+          <Reasoning
+            messageId={message.id}
+            threadId={message.threadId}
+            text={message.reasoning}
+            compacted={message.reasoningCompacted}
+            auto={streaming && message.text === ""}
+          />
         ) : null}
         {isUser ? (
           message.text

@@ -78,7 +78,20 @@ export function decideLineage(model: ReadModel, command: LineageCommand, ctx: De
       const baseRef = turn.checkpoint?.after ?? source.branch;
       // always recorded: the provider reactor marks it `native` when the harness forked its own
       // session, `inline` when the text had to be injected
-      const handoff = recordHandoff(model, { threadId: thread.id, source, fromProvider: source.provider, toProvider: provider, strategy: "full", turns }, ctx);
+      const handoff = recordHandoff(
+        model,
+        {
+          threadId: thread.id,
+          source,
+          fromProvider: source.provider,
+          toProvider: provider,
+          ...(turn.model ?? source.model ? { fromModel: turn.model ?? source.model } : {}),
+          ...(forkModel !== undefined ? { toModel: forkModel } : {}),
+          strategy: "full",
+          turns,
+        },
+        ctx,
+      );
       return ok(
         {
           type: "thread.created",

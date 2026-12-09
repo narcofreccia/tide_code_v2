@@ -2,7 +2,7 @@ import { PROTOCOL_VERSION } from "../version.ts";
 import { mkdir, readdir, realpath, rm, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { Git, GitError } from "../vcs/git.ts";
-import { isInternalCommand, residentModel, threadActivitiesOf, type ClientCommand, type DeviceAccess, type EventRecord, type RpcOutput } from "@tide/contracts";
+import { compactSnapshotBodies, isInternalCommand, residentModel, threadActivitiesOf, type ClientCommand, type DeviceAccess, type EventRecord, type RpcOutput } from "@tide/contracts";
 import { CommandError, type Engine } from "../orchestration/engine.ts";
 import type { EventStore } from "../orchestration/store.ts";
 import type { DriverRegistry } from "../provider/registry.ts";
@@ -254,6 +254,23 @@ export function registerHandlers(router: RpcRouter, deps: HandlerDeps): void {
     return { seq: model.seq, activities: threadActivitiesOf(model, input.threadId, input.turnIds) };
   });
 
+  router.register("thread.itemBody", async (input) => {
+    const model = deps.engine.getModel();
+    if (input.kind === "reasoning") {
+      const text = model.messages[input.id]?.reasoning;
+      if (text === undefined) throw new RpcException("not-found", `unknown reasoning for message ${input.id}`);
+      return { text };
+    }
+    if (input.kind === "handoff") {
+      const text = model.handoffs[input.id]?.text;
+      if (text === undefined) throw new RpcException("not-found", `unknown handoff ${input.id}`);
+      return { text };
+    }
+    const text = model.plans[input.id]?.markdown;
+    if (text === undefined) throw new RpcException("not-found", `unknown plan ${input.id}`);
+    return { text };
+  });
+
   router.registerStream("model.subscribe", async (input, _ctx, emit) => {
     // Subscribe before reading state, buffering anything that lands while we
     // build the catch-up frames, so no event can slip through the gap.
@@ -286,7 +303,14 @@ export function registerHandlers(router: RpcRouter, deps: HandlerDeps): void {
     } else {
       const model = deps.engine.getModel();
       lastSeq = model.seq;
-      emit({ kind: "snapshot", model: input.scope === "resident" ? residentModel(model) : model });
+      const compactBodies = input.compactBodies === true;
+      const snapshot =
+        input.scope === "resident"
+          ? residentModel(model, { compactBodies })
+          : compactBodies
+            ? compactSnapshotBodies(model)
+            : model;
+      emit({ kind: "snapshot", model: snapshot });
     }
 
     live = true;

@@ -30,15 +30,25 @@ const TerminalView = lazy(async () => ({ default: (await import("./TerminalView.
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
 
-function useDragHeight(): (event: React.MouseEvent) => void {
-  const start = useRef<{ y: number; height: number } | null>(null);
+function clampDrawerHeight(h: number): number {
+  return Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.round(h)));
+}
+
+function useDragHeight(drawerRef: React.RefObject<HTMLDivElement | null>): (event: React.MouseEvent) => void {
+  const start = useRef<{ y: number; height: number; latest: number } | null>(null);
   useEffect(() => {
     const onMove = (event: MouseEvent): void => {
       if (!start.current) return;
-      setDrawerHeight(start.current.height + (start.current.y - event.clientY));
+      const next = clampDrawerHeight(start.current.height + (start.current.y - event.clientY));
+      start.current.latest = next;
+      // mutate only the drawer's custom property during drag so React never re-renders per pixel
+      drawerRef.current?.style.setProperty("--drawer-h", `${next}px`);
     };
     const onUp = (): void => {
+      if (!start.current) return;
+      const final = start.current.latest;
       start.current = null;
+      setDrawerHeight(final);
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
@@ -46,9 +56,10 @@ function useDragHeight(): (event: React.MouseEvent) => void {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
     };
-  }, []);
+  }, [drawerRef]);
   return (event) => {
-    start.current = { y: event.clientY, height: useTerminals.getState().height };
+    const height = useTerminals.getState().height;
+    start.current = { y: event.clientY, height, latest: height };
   };
 }
 
@@ -96,11 +107,11 @@ export function TerminalDrawer({ threadId }: { threadId: string }) {
   const projectId = useModel((s) => s.model.threads[threadId]?.projectId);
   const stack = useStackTabs(open, projectId);
   const active = useTerminals((s) => s.active[threadId]);
-  const onDrag = useDragHeight();
+  const drawer = useRef<HTMLDivElement>(null);
+  const onDrag = useDragHeight(drawer);
   // ↑ grows the drawer (its handle is on top), ↓ shrinks it; Home/End jump to the smallest/largest
   const gripKeys = useSeparatorKeys({ value: height, min: MIN_HEIGHT, max: MAX_HEIGHT, onChange: setDrawerHeight, orientation: "horizontal", reversed: true });
   const limit = useThreadDeviceLimit(threadId);
-  const drawer = useRef<HTMLDivElement>(null);
   const tabRow = useRef<HTMLDivElement>(null);
   useWheelScrollX(tabRow);
   const [menu, setMenu] = useState<{ at: MenuPosition; tab: PtyTab } | undefined>(undefined);

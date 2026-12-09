@@ -6,8 +6,8 @@ import { instanceIdOf, type OpenHints, type SessionDirectory } from "./sessions.
 /** Cancels a pending timer. */
 export type CancelTimer = () => void;
 
-/** how long a turn waits for the handoff judge's refine before shipping the recency selection */
-export const HANDOFF_READY_WAIT_MS = 1_500;
+/** how long a turn waits for the handoff summary/ranker refine before shipping the verbatim fallback */
+export const HANDOFF_READY_WAIT_MS = 4_000;
 
 /** What opening a turn's session needs from the reactor. */
 export interface OpenTurnDeps {

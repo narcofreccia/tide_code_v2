@@ -387,23 +387,31 @@ export type BoardColumn = Static<typeof BoardColumn>;
 
 export const HandoffStrategy = Type.Union([Type.Literal("delta"), Type.Literal("full")]);
 export type HandoffStrategy = Static<typeof HandoffStrategy>;
+export const HandoffMode = Type.Union([Type.Literal("verbatim"), Type.Literal("summary")]);
+export type HandoffMode = Static<typeof HandoffMode>;
 /**
- * Portable context carried to a harness that has not seen (all of) the thread: a budgeted,
- * verbatim selection of the thread's history, never a model-written summary. Recorded as an
- * event before the turn that consumes it, so the text the agent saw is auditable.
+ * Portable context carried to a harness that has not seen (all of) the thread: initially a
+ * budgeted verbatim selection, optionally refined into an LLM-written brief (`mode: "summary"`).
+ * Recorded as an event before the turn that consumes it, so the text the agent saw is auditable.
  */
 export const Handoff = Type.Object({
   id: Type.String(),
   threadId: Type.String(),
-  /** where the history came from: the thread itself (provider switch) or the fork source */
+  /** where the history came from: the thread itself (provider/model switch) or the fork source */
   sourceThreadId: Type.String(),
   fromProvider: Type.Optional(ProviderKind),
   toProvider: ProviderKind,
+  fromModel: Type.Optional(Type.String()),
+  toModel: Type.Optional(Type.String()),
   strategy: HandoffStrategy,
+  mode: Type.Optional(HandoffMode),
+  summaryModel: Type.Optional(Type.String()),
   /** turn ids whose history the text covers, oldest first; `omitted` are the ones that did not fit */
   coveredTurnIds: Type.Array(Type.String()),
   omittedTurnIds: Type.Array(Type.String()),
   text: Type.String(),
+  /** true on compacted cold snapshots; full text fetched via `thread.itemBody` */
+  textCompacted: Type.Optional(Type.Boolean()),
   createdAt: Type.Number(),
   /** R6: set once `handoff.refined` replaced the recency selection with the judge's ranking */
   judge: Type.Optional(HandoffJudge),
@@ -529,6 +537,8 @@ export const Message = Type.Object({
   text: Type.String(),
   /** extended-thinking / reasoning that preceded `text` (assistant only) */
   reasoning: Type.Optional(Type.String()),
+  /** true on compacted cold snapshots when settled `reasoning` was truncated; full text via `thread.itemBody` */
+  reasoningCompacted: Type.Optional(Type.Boolean()),
   /**
    * user attachments. Images: metadata only (bytes ride on the turn.requested event). R11 files:
    * `name` + `path` (relative to the thread cwd, under `.tide/attachments/`), written by `attachments.upload`
@@ -697,6 +707,8 @@ export const ProposedPlan = Type.Object({
   threadId: Type.String(),
   turnId: Type.String(),
   markdown: Type.String(),
+  /** true on compacted cold snapshots when settled plan markdown was truncated; full text via `thread.itemBody` */
+  markdownCompacted: Type.Optional(Type.Boolean()),
   status: Type.Union([Type.Literal("proposed"), Type.Literal("implemented"), Type.Literal("dismissed"), Type.Literal("superseded")]),
   implementationThreadId: Type.Optional(Type.String()),
   createdAt: Type.Number(),

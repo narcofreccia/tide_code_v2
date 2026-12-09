@@ -40,7 +40,9 @@ export function decideJudge(model: ReadModel, command: JudgeCommand, ctx: Decide
         text: command.text,
         coveredTurnIds: command.coveredTurnIds,
         omittedTurnIds: command.omittedTurnIds,
-        judge: command.judge,
+        ...(command.judge !== undefined ? { judge: command.judge } : {}),
+        ...(command.mode !== undefined ? { mode: command.mode } : {}),
+        ...(command.summaryModel !== undefined ? { summaryModel: command.summaryModel } : {}),
         at: ctx.now,
       });
     }

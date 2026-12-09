@@ -276,7 +276,7 @@ export function createHttpHandler(ctx: HttpContext): (req: IncomingMessage, res:
       return;
     }
     if (hits.length > 0) return json(res, 405, { error: "method-not-allowed" });
-    if (ctx.config.webDir !== undefined && (await serveStatic(ctx.config.webDir, method, url.pathname, res))) return;
+    if (ctx.config.webDir !== undefined && (await serveStatic(ctx.config.webDir, method, url.pathname, res, req.headers))) return;
     if (method === "GET" && url.pathname === "/") {
       const remote = ctx.remote({ includePairing: false });
       return html(res, landingPage({ name: ctx.envName(), version: ctx.config.version, port: remote.port, tls: remote.tls === true }));

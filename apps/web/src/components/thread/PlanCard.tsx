@@ -8,6 +8,7 @@ import { dismissPlan, implementPlanHere, implementPlanInNewThread } from "../../
 import { runOrToast } from "../../lib/dispatchOrToast.ts";
 import { focusComposer } from "../../lib/composerFocus.ts";
 import { useModel } from "../../state/model.ts";
+import { useHydratedBody } from "../../state/itemBodies.ts";
 import { useUi } from "../../state/ui.ts";
 import { modeBlocked, useThreadDeviceLimit } from "../../state/deviceAccess.ts";
 import { Button } from "../ui/Button.tsx";
@@ -43,6 +44,7 @@ export const PlanCard = memo(function PlanCard({ plan, provider }: { plan: Propo
   const implementedHere = plan.implementationThreadId === plan.threadId;
   const superseded = plan.status === "superseded";
   const showBody = !superseded || expanded;
+  useHydratedBody("plan", plan.id, plan.threadId, plan.markdownCompacted, showBody);
   // R19: a Full access default mode is refused for a device with limited access on that machine
   const modeLimit = modeBlocked(draft.mode, useThreadDeviceLimit(plan.threadId));
   // in place it is a turn on this thread: the same refusal as the composer's (a new thread still works)

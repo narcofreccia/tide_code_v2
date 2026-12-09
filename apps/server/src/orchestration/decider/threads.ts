@@ -286,12 +286,27 @@ function deleteRefusal(model: ReadModel, thread: Thread, deleting: Set<string>):
   return undefined;
 }
 
+/** Same-provider model swaps above this context size start a fresh session with a handoff brief instead of paying a cold-cache re-read. */
+export const SAME_PROVIDER_HANDOFF_TOKENS = 25_000;
+
+/** Most recently settled turn's model on `thread`, falling back to `thread.model`. */
+function lastSettledModel(model: ReadModel, thread: Thread): string | undefined {
+  let latest: { at: number; model: string } | undefined;
+  for (const turn of Object.values(model.turns)) {
+    if (turn.threadId !== thread.id || turn.rolledBack || turn.settledAt === undefined || turn.model === undefined) continue;
+    if (latest === undefined || turn.settledAt >= latest.at) latest = { at: turn.settledAt, model: turn.model };
+  }
+  return latest?.model ?? thread.model;
+}
+
 type ThreadPatch = Partial<Pick<Thread, "title" | "provider" | "model" | "mode" | "interaction" | "pinned" | "autoAllowRoutine" | "autoSettle" | "providerId" | "effort">>;
 
 /**
  * A change of instance (R8: another account or ACP agent, or another harness) is a switch: the
  * old native session cannot be resumed there, so it is cleared (or the target's own earlier
  * session restored) and the history is recorded as a handoff, exactly like a provider switch.
+ * A same-provider model change above `SAME_PROVIDER_HANDOFF_TOKENS` (or with `handoffMode: "handoff"`)
+ * also starts a fresh session with a compact handoff so the new model avoids a cold-cache full re-read.
  */
 function decideUpdate(model: ReadModel, command: CommandOf<"thread.update">, ctx: DecideContext): DecideResult {
   const thread = model.threads[command.threadId];
@@ -327,6 +342,44 @@ function decideUpdate(model: ReadModel, command: CommandOf<"thread.update">, ctx
   const clearModel = command.model === "" && thread.model !== undefined;
   const clearEffort = command.effort === "" && thread.effort !== undefined;
   if (toKey === fromKey) {
+    const nextModel = clearModel ? undefined : (command.model !== undefined && command.model !== "" ? command.model : thread.model);
+    const modelChanged = nextModel !== thread.model;
+    const explicitHandoff = command.handoffMode === "handoff";
+    const autoHandoff =
+      modelChanged &&
+      command.handoffMode !== "keep" &&
+      (thread.contextUsage?.used ?? 0) >= SAME_PROVIDER_HANDOFF_TOKENS;
+    if ((explicitHandoff || autoHandoff) && thread.status !== "running" && thread.rollback?.status !== "rolling") {
+      const turns = handoffTurns(model, thread.id);
+      if (turns.length > 0) {
+        const fromModel = lastSettledModel(model, thread);
+        return ok(
+          {
+            type: "thread.updated",
+            threadId: thread.id,
+            patch,
+            clearNativeSession: true,
+            ...(clearModel ? { clearModel: true } : {}),
+            ...(clearEffort ? { clearEffort: true } : {}),
+            updatedAt: ctx.now,
+          },
+          recordHandoff(
+            model,
+            {
+              threadId: thread.id,
+              source: thread,
+              fromProvider: thread.provider,
+              toProvider: thread.provider,
+              ...(fromModel !== undefined ? { fromModel } : {}),
+              ...(nextModel !== undefined ? { toModel: nextModel } : {}),
+              strategy: "full",
+              turns,
+            },
+            ctx,
+          ),
+        );
+      }
+    }
     return ok({
       type: "thread.updated",
       threadId: thread.id,
@@ -347,6 +400,8 @@ function decideUpdate(model: ReadModel, command: CommandOf<"thread.update">, ctx
   const known = toKind === thread.provider ? undefined : thread.providerSessions?.[toKey];
   const strategy = known !== undefined ? "delta" : "full";
   const turns = handoffTurns(model, thread.id, { sinceTurnId: known?.lastTurnId });
+  const fromModel = lastSettledModel(model, thread);
+  const toModel = command.model !== undefined && command.model !== "" ? command.model : undefined;
   const events: DomainEvent[] = [{
     type: "thread.updated",
     threadId: thread.id,
@@ -359,7 +414,22 @@ function decideUpdate(model: ReadModel, command: CommandOf<"thread.update">, ctx
     updatedAt: ctx.now,
   }];
   if (turns.length > 0) {
-    events.push(recordHandoff(model, { threadId: thread.id, source: thread, fromProvider: thread.provider, toProvider: toKind, strategy, turns }, ctx));
+    events.push(
+      recordHandoff(
+        model,
+        {
+          threadId: thread.id,
+          source: thread,
+          fromProvider: thread.provider,
+          toProvider: toKind,
+          ...(fromModel !== undefined ? { fromModel } : {}),
+          ...(toModel !== undefined ? { toModel } : {}),
+          strategy,
+          turns,
+        },
+        ctx,
+      ),
+    );
   }
   return ok(...events);
 }

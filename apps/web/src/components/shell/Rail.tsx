@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { selectProjects } from "@tide/client";
+import type { ReadModel } from "@tide/contracts";
 import { useModel } from "../../state/model.ts";
 import { RAIL_WIDTH, clampRailWidth, useUi } from "../../state/ui.ts";
 import { useSeparatorKeys } from "../../lib/useSeparatorKeys.ts";
@@ -55,9 +56,11 @@ function ResizeHandle() {
 
 /** The rail panel: header (search, New), project chips, then the groups or the search results. */
 function RailPanel() {
-  const model = useModel((s) => s.model);
+  // narrow slices: streaming deltas replace messages/activities, never projects/threads
+  const projectsMap = useModel((s) => s.model.projects);
+  const threadsMap = useModel((s) => s.model.threads);
   const ready = useModel((s) => s.ready);
-  const projects = selectProjects(model);
+  const projects = useMemo(() => selectProjects({ projects: projectsMap } as ReadModel), [projectsMap]);
   const groupBy = useSettings((s) => s.railGroupBy);
   const width = useUi((s) => s.railWidth);
   const navRef = useRef<HTMLElement>(null);
@@ -70,7 +73,7 @@ function RailPanel() {
   const scoped = filter.length === 1 ? projects.find((p) => p.id === filter[0]) : undefined;
   const projectIds = filter.length > 0 ? filter : projects.map((p) => p.id);
   const showProject = scoped === undefined && projects.length > 1;
-  const anyThread = Object.values(model.threads).some((t) => projectIds.includes(t.projectId));
+  const anyThread = Object.values(threadsMap).some((t) => projectIds.includes(t.projectId));
   useDetectIcons(projects.filter((p) => p.icon === undefined).map((p) => p.id).join("\n"));
 
   let body: React.ReactNode;

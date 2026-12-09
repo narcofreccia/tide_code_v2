@@ -26,8 +26,8 @@ const STATUS_GLYPHS: Record<TeamStageStatus, string> = {
 
 /** The pipeline of a team run: one chip per stage, stage 1 being the lead itself. */
 export function TeamStrip({ thread }: { thread: Thread }) {
-  const model = useModel((s) => s.model);
-  const stages = selectTeamStages(model, thread.id);
+  useModel((s) => s.model.threads);
+  const stages = selectTeamStages(useModel.getState().model, thread.id);
   const selectThread = useUi((s) => s.selectThread);
   const providers = useProvidersSnapshot();
   if (thread.team === undefined || stages.length === 0) return null;

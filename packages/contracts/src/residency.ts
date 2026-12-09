@@ -34,12 +34,65 @@ export function isResidentActivity(model: Pick<ReadModel, "turns">, a: Activity,
   return turn !== undefined && turn.settledAt === undefined;
 }
 
+const REASONING_COMPACT_MIN = 240;
+const REASONING_PREVIEW_MAX = 200;
+const HANDOFF_COMPACT_MIN = 320;
+const HANDOFF_PREVIEW_MAX = 240;
+const PLAN_COMPACT_MIN = 320;
+const PLAN_PREVIEW_MAX = 240;
+
+function previewBody(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const cut = text.slice(0, maxChars - 1).replace(/\s+$/u, "");
+  return `${cut}…`;
+}
+
+/**
+ * Preview-compacts settled reasoning traces, delivered handoff bodies, and non-proposed plan
+ * markdown in a cold snapshot so initial wire payloads stay small; clients hydrate on expand
+ * with `thread.itemBody`. Active/pending items always ship intact.
+ */
+export function compactSnapshotBodies(model: ReadModel): ReadModel {
+  let messages: ReadModel["messages"] | undefined;
+  for (const [id, m] of Object.entries(model.messages)) {
+    if (m.reasoning === undefined || m.reasoning.length <= REASONING_COMPACT_MIN) continue;
+    if (m.streaming === true || model.turns[m.turnId]?.settledAt === undefined) continue;
+    messages ??= { ...model.messages };
+    messages[id] = { ...m, reasoning: previewBody(m.reasoning, REASONING_PREVIEW_MAX), reasoningCompacted: true };
+  }
+
+  const pendingHandoffs = new Set<string>();
+  for (const t of Object.values(model.threads)) if (t.pendingHandoffId !== undefined) pendingHandoffs.add(t.pendingHandoffId);
+  let handoffs: ReadModel["handoffs"] | undefined;
+  for (const [id, h] of Object.entries(model.handoffs)) {
+    if (pendingHandoffs.has(id) || h.text.length <= HANDOFF_COMPACT_MIN) continue;
+    handoffs ??= { ...model.handoffs };
+    handoffs[id] = { ...h, text: previewBody(h.text, HANDOFF_PREVIEW_MAX), textCompacted: true };
+  }
+
+  let plans: ReadModel["plans"] | undefined;
+  for (const [id, p] of Object.entries(model.plans)) {
+    if (p.status === "proposed" || p.markdown.length <= PLAN_COMPACT_MIN) continue;
+    plans ??= { ...model.plans };
+    plans[id] = { ...p, markdown: previewBody(p.markdown, PLAN_PREVIEW_MAX), markdownCompacted: true };
+  }
+
+  if (messages === undefined && handoffs === undefined && plans === undefined) return model;
+  return {
+    ...model,
+    ...(messages !== undefined ? { messages } : {}),
+    ...(handoffs !== undefined ? { handoffs } : {}),
+    ...(plans !== undefined ? { plans } : {}),
+  };
+}
+
 /** The model with only its resident activities: the snapshot of a `scope: "resident"` subscription. */
-export function residentModel(model: ReadModel): ReadModel {
+export function residentModel(model: ReadModel, options?: { compactBodies?: boolean }): ReadModel {
   const running = runningChildKeys(model.activities);
   const activities: ReadModel["activities"] = {};
   for (const [id, a] of Object.entries(model.activities)) if (isResidentActivity(model, a, running)) activities[id] = a;
-  return { ...model, activities };
+  const resident = { ...model, activities };
+  return options?.compactBodies === true ? compactSnapshotBodies(resident) : resident;
 }
 
 /**
