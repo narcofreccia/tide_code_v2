@@ -9,6 +9,7 @@ import { useUi } from "../../state/ui.ts";
 import { useHydratedBody } from "../../state/itemBodies.ts";
 import { openFileTab } from "../../state/workbench.ts";
 import { cite } from "../../lib/cite.ts";
+import { plainPreview, shortStamp } from "../../lib/chatFormat.ts";
 import { Markdown } from "./Markdown.tsx";
 import { MarkdownThreadContext } from "./MarkdownLink.tsx";
 import { TAIL_WORDS, advanceScan, emptyScan, endsInOpenFence, splitStreamingTail, type StreamScan } from "./streamBlocks.ts";
@@ -79,7 +80,8 @@ function TurnMeta({ turn }: { turn: Turn }) {
   const duration = turn.settledAt === undefined ? undefined : Math.max(0, turn.settledAt - started);
   const usage = turn.usage;
   const cache = (usage?.cacheReadTokens ?? 0) + (usage?.cacheWriteTokens ?? 0);
-  const failed = turn.status === "error" || turn.status === "interrupted";
+  // a stop by the user is told by the `Run interrupted` divider under the turn
+  const failed = turn.status === "error" || (turn.status === "interrupted" && turn.error !== undefined && turn.error !== "");
   return (
     <div className={styles.meta} data-tone={failed ? "error" : "muted"}>
       {duration === undefined ? null : <span>{formatDuration(duration)}</span>}
@@ -197,6 +199,54 @@ function Attachments({ message }: { message: Message }) {
   );
 }
 
+/** A prompt past this folds to a one-line pill until opened. */
+export const LONG_PROMPT_LINES = 6;
+export const LONG_PROMPT_CHARS = 420;
+
+export function isLongPrompt(text: string): boolean {
+  return text.length > LONG_PROMPT_CHARS || text.split("\n").length > LONG_PROMPT_LINES;
+}
+
+/** `[chat] First line  rest of the prompt… ⌄`: a long prompt, folded. */
+function FoldedPrompt({ text, tags, onOpen }: { text: string; tags: React.ReactNode; onOpen: () => void }) {
+  const lines = text.trim().split("\n");
+  const head = plainPreview(lines[0] ?? "", 80);
+  const rest = plainPreview(lines.slice(1).join(" "), 200);
+  return (
+    <button type="button" className={styles.folded} aria-expanded={false} title="Show the whole prompt" onClick={onOpen}>
+      <Icon name="chat" size={14} className={styles.foldedIcon} />
+      {tags}
+      <span className={styles.foldedHead}>{head}</span>
+      {rest === "" ? null : <span className={styles.foldedRest}>{rest}</span>}
+      <Icon name="chevronDown" size={14} className={styles.foldedIcon} />
+    </button>
+  );
+}
+
+/** Copy · Fork from this turn · Quote, then the reply's time: the strip under a reply. */
+function ReplyActions({ message, turn, citeLabel }: { message: Message; turn: Turn | undefined; citeLabel: string | undefined }) {
+  const forkable = turn !== undefined && SETTLED.includes(turn.status) && turn.rolledBack !== true;
+  return (
+    <span className={styles.actions}>
+      <CopyButton text={message.text} label="Copy reply" />
+      {forkable ? (
+        <Button
+          variant="quiet"
+          aria-label="Fork from this turn"
+          title="Fork from this turn…"
+          onClick={() => useUi.getState().setThreadDialog({ kind: "fork", threadId: turn.threadId, turnId: turn.id })}
+        >
+          <Icon name="fork" size={12} />
+        </Button>
+      ) : null}
+      <Button variant="quiet" aria-label="Quote" title="Quote this reply in the composer" onClick={() => cite(message.text, citeLabel)}>
+        <Icon name="reply" size={12} />
+      </Button>
+      <span className={styles.stamp}>{shortStamp(message.createdAt)}</span>
+    </span>
+  );
+}
+
 export interface MessageItemProps {
   message: Message;
   /** the turn this message belongs to, when the model knows it */
@@ -231,44 +281,60 @@ export const MessageItem = memo(function MessageItem({ message, turn, showMeta, 
   }, [message.text]);
   const menuTurn =
     isUser && turn && SETTLED.includes(turn.status) && message.steer !== true && !rolledBack ? turn : undefined;
+  const long = isUser && isLongPrompt(message.text);
+  const [unfolded, setUnfolded] = useState(false);
+  const tags = (
+    <>
+      {queued ? (
+        <span className={styles.queued} title="Sent while an earlier turn was running">
+          <Pill tone="idle">queued</Pill>
+          {fallbackReason !== undefined ? (
+            <span className={styles.fallback} title={fallbackReason}>
+              {STEER_FALLBACK_NOTE}
+            </span>
+          ) : null}
+        </span>
+      ) : null}
+      {message.steer === true ? (
+        <span className={styles.tag}>
+          <Pill tone="accent">steer</Pill>
+        </span>
+      ) : null}
+      {rolledBack && isUser ? (
+        <span className={styles.tag}>
+          <Pill tone="interrupted">rolled back</Pill>
+        </span>
+      ) : null}
+    </>
+  );
+  const replyDone = !isUser && !streaming && message.text.trim() !== "";
   return (
     <li
       data-row-key={message.id}
       className={`${isUser ? styles.user : styles.assistant} ${rolledBack ? styles.rolledBack : ""}`}
       {...(rolledBack ? { "data-rolled-back": "true" } : {})}
       {...(!isUser ? { "data-cite-label": citeLabel ?? "" } : {})}
-      {...(isUser && message.steer !== true ? { "data-turn-start": "" } : {})}
+      {...(isUser && message.steer !== true ? { "data-turn-start": "", "data-turn-snippet": plainPreview(message.text, 120) } : {})}
     >
       {isUser ? (
         <div className={styles.who}>
-          <span>You</span>
           <span className={styles.userTools}>
+            {long && unfolded ? (
+              <Button variant="quiet" aria-label="Fold prompt" title="Fold this prompt" onClick={() => setUnfolded(false)}>
+                <Icon name="chevronDown" size={12} className={styles.foldUp} />
+              </Button>
+            ) : null}
             {message.text.trim() === "" ? null : <CopyButton text={message.text} label="Copy message" />}
             {menuTurn ? <TurnMenu turn={menuTurn} /> : null}
           </span>
+          <span>You</span>
         </div>
       ) : null}
+      {long && !unfolded ? (
+        <FoldedPrompt text={message.text} tags={tags} onOpen={() => setUnfolded(true)} />
+      ) : (
       <div className={styles.body} data-role={message.role}>
-        {queued ? (
-          <span className={styles.queued} title="Sent while an earlier turn was running">
-            <Pill tone="idle">queued</Pill>
-            {fallbackReason !== undefined ? (
-              <span className={styles.fallback} title={fallbackReason}>
-                {STEER_FALLBACK_NOTE}
-              </span>
-            ) : null}
-          </span>
-        ) : null}
-        {message.steer === true ? (
-          <span className={styles.tag}>
-            <Pill tone="accent">steer</Pill>
-          </span>
-        ) : null}
-        {rolledBack && isUser ? (
-          <span className={styles.tag}>
-            <Pill tone="interrupted">rolled back</Pill>
-          </span>
-        ) : null}
+        {tags}
         {message.reasoning ? (
           <Reasoning
             messageId={message.id}
@@ -294,18 +360,17 @@ export const MessageItem = memo(function MessageItem({ message, turn, showMeta, 
             {split === undefined ? null : <StreamTail tail={split.tail} offset={split.prefix.length} shown={shown.current} />}
           </>
         )}
-        <Attachments message={message} />
+        {long ? null : <Attachments message={message} />}
         {streaming ? <span ref={observeVisibleAnimation} className={styles.caret} aria-label="streaming" /> : null}
       </div>
-      {!isUser && !streaming && message.text.trim() !== "" ? (
-        <span className={styles.actions}>
-          <Button variant="quiet" title="Quote this reply in the composer" onClick={() => cite(message.text, citeLabel)}>
-            Quote
-          </Button>
-          <CopyButton text={message.text} label="Copy reply" />
-        </span>
+      )}
+      {long ? <Attachments message={message} /> : null}
+      {replyDone || (showMeta === true && turn) ? (
+        <div className={styles.footer} data-pinned={showMeta === true ? "" : undefined}>
+          {replyDone ? <ReplyActions message={message} turn={turn} citeLabel={citeLabel} /> : null}
+          {showMeta === true && turn ? <TurnMeta turn={turn} /> : null}
+        </div>
       ) : null}
-      {showMeta === true && turn ? <TurnMeta turn={turn} /> : null}
     </li>
   );
 });

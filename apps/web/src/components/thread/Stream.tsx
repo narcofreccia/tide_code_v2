@@ -1,7 +1,7 @@
 import { memo, useMemo, useRef } from "react";
 import { groupActivities, selectThreadTurnsStable, selectTimelineStable, windowStartIndex } from "@tide/client";
 import type { Activity, ActivityOf, ProposedPlan, ProviderKind, Turn } from "@tide/contracts";
-import type { TimelineItem } from "@tide/client";
+import type { TimelineItem, TimelineNode } from "@tide/client";
 import { useModel } from "../../state/model.ts";
 import { orderByTurn, queuedTurnIds } from "../../lib/streamOrder.ts";
 import { ActivityGroup } from "./ActivityGroup.tsx";
@@ -14,12 +14,15 @@ import { COMPACTING_LABEL, compactionOf, isCompactPrompt, type Compaction } from
 import { EmptyThread } from "./EmptyThread.tsx";
 import { HarnessEvents, collapsePassThrough, isPassThrough } from "./HarnessEvents.tsx";
 import { PlanCard } from "./PlanCard.tsx";
+import { RunInterrupted } from "./RunInterrupted.tsx";
 import { StreamMessage } from "./StreamMessage.tsx";
 import { UserInputCard } from "./UserInputCard.tsx";
 import { CiteButton } from "./CiteButton.tsx";
 import { activitiesByTurn, lastPendingApprovalId, listStabilizer, metaMessageIds, splitChildren } from "./streamModel.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { useStreamScroll } from "./useStreamScroll.ts";
+import { StreamMinimap, useAwayFromEnd } from "./StreamMinimap.tsx";
+import { StashPill } from "./StashPill.tsx";
 import { threadActivities, useThreadWindow } from "../../state/threadActivities.ts";
 import { EarlierTurns } from "./EarlierTurns.tsx";
 import { useKeepRowInPlace, windowItems } from "./streamWindow.ts";
@@ -38,7 +41,8 @@ type Row =
   | { kind: "harness"; key: string; activities: Note[] }
   | { kind: "boundary"; key: string; turnId: string }
   | { kind: "compaction"; key: string; turnId: string; title: string; compaction: Compaction }
-  | { kind: "activity"; key: string; activity: Activity };
+  | { kind: "activity"; key: string; activity: Activity }
+  | { kind: "interrupted"; key: string; turnId: string };
 
 /**
  * The thread's timeline shaped into rows. List props (a group's calls, a sub-agent's
@@ -69,7 +73,10 @@ function buildRows(items: readonly TimelineItem[], turns: readonly Turn[], prev:
   }
   const turnStatus = new Map(turns.map((t) => [t.id, t.status] as const));
   const rows: Row[] = [];
+  // where each turn's rows end, so a stopped turn closes with its divider
+  const lastRow = new Map<string, number>();
   for (const node of groupActivities(top)) {
+    const before = rows.length;
     if (node.kind === "group") {
       rows.push({ kind: "group", key: node.id, activities: stable(node.id, node.activities) as ActivityOf<"tool">[] });
     } else if (node.kind === "message") {
@@ -104,8 +111,42 @@ function buildRows(items: readonly TimelineItem[], turns: readonly Turn[], prev:
       } else if (events) rows.push({ kind: "harness", key: activity.id, activities: stable(`harness:${activity.id}`, events) as Note[] });
       else rows.push({ kind: "activity", key: activity.id, activity });
     }
+    const turnId = rows.length > before ? rowTurnId(node) : undefined;
+    if (turnId !== undefined) lastRow.set(turnId, rows.length - 1);
   }
-  return { rows, lists };
+  return { rows: closeInterrupted(rows, lastRow, turnStatus), lists };
+}
+
+/** The turn a timeline node belongs to (the first call of a tool group). */
+function rowTurnId(node: TimelineNode): string | undefined {
+  switch (node.kind) {
+    case "group":
+      return node.activities[0]?.turnId;
+    case "message":
+      return node.message.turnId;
+    case "boundary":
+      return undefined;
+    case "plan":
+      return node.plan.turnId;
+    case "activity":
+      return node.activity.turnId;
+  }
+}
+
+/** A `Run interrupted` divider after the last row of every interrupted turn. */
+function closeInterrupted(rows: Row[], lastRow: ReadonlyMap<string, number>, status: ReadonlyMap<string, Turn["status"]>): Row[] {
+  const at = new Map<number, string[]>();
+  for (const [turnId, index] of lastRow) {
+    if (status.get(turnId) !== "interrupted") continue;
+    at.set(index, [...(at.get(index) ?? []), turnId]);
+  }
+  if (at.size === 0) return rows;
+  const out: Row[] = [];
+  rows.forEach((row, i) => {
+    out.push(row);
+    for (const turnId of at.get(i) ?? []) out.push({ kind: "interrupted", key: `interrupted:${turnId}`, turnId });
+  });
+  return out;
 }
 
 /**
@@ -151,6 +192,8 @@ function renderRow(row: Row, provider: ProviderKind, hotkeys: boolean) {
       return <CompactionNotice key={row.key} turnId={row.turnId} title={row.title} compaction={row.compaction} />;
     case "activity":
       return <ActivityRow key={row.key} activity={row.activity} />;
+    case "interrupted":
+      return <RunInterrupted key={row.key} turnId={row.turnId} />;
   }
 }
 
@@ -184,6 +227,7 @@ function ThreadStream({ threadId, provider, hotkeys }: { threadId: string; provi
   const hasRows = items.length > 0;
   const { showNew, jumpToEnd } = useStreamScroll(scroller, { threadId, rowsSignature: rows, hasRows });
   const holdRow = useKeepRowInPlace(scroller, rows, win.loadingEarlier);
+  const away = useAwayFromEnd(scroller, rows);
 
   if (!hasRows) {
     return thread ? <EmptyThread thread={thread} /> : <div className={styles.empty}>No messages yet.</div>;
@@ -207,13 +251,16 @@ function ThreadStream({ threadId, provider, hotkeys }: { threadId: string; provi
         />
         {rows.map((row) => renderRow(row, provider, hotkeys))}
       </ol>
+      {/* after the list: its layout effect reads the list through the ref */}
+      <StreamMinimap scroller={scroller} threadId={threadId} signature={rows} />
       <CiteButton root={scroller} />
-      {showNew ? (
-        <button type="button" className={styles.newPill} onClick={jumpToEnd}>
+      {showNew || away ? (
+        <button type="button" className={`${styles.pill} ${styles.endPill}`} data-new={showNew ? "" : undefined} onClick={jumpToEnd}>
           <Icon name="chevronDown" size={12} />
-          New text
+          {showNew ? "New text" : "Scroll to end"}
         </button>
       ) : null}
+      {hotkeys ? <StashPill threadId={threadId} /> : null}
     </div>
   );
 }

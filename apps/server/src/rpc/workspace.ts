@@ -6,6 +6,7 @@ import { sharingThread } from "../vcs/restore.ts";
 import { browseDirectories, type BrowseResult } from "../workspace/browse.ts";
 import { FileService } from "../workspace/files.ts";
 import { PtyManager } from "../workspace/pty/index.ts";
+import { PTY_COALESCE_MS } from "../workspace/pty/manager.ts";
 import { search as runSearch, type SearchOptions, type SearchResult } from "../workspace/search.ts";
 import { FsWatcher } from "../workspace/watcher.ts";
 import { PortLister, within } from "../workspace/ports.ts";
@@ -231,7 +232,10 @@ export function registerWorkspaceHandlers(router: RpcRouter, services: Workspace
   });
 
   router.registerStream("pty.attach", async (input, _ctx, emit) =>
-    ptys.attach(input.ptyId, emit, input.afterSeq === undefined ? undefined : { afterSeq: input.afterSeq }),
+    ptys.attach(input.ptyId, emit, {
+      ...(input.afterSeq === undefined ? {} : { afterSeq: input.afterSeq }),
+      coalesceMs: PTY_COALESCE_MS,
+    }),
   );
 
   router.register("pty.write", async (input) => {

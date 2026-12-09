@@ -94,7 +94,9 @@
 }
 .row:hover .meta,
 .row:focus-within .meta { visibility: hidden; }
-.monogram { font-family: var(--font-mono); font-size: var(--fs-xs); }
+/* the harness mark: brand colour, kept quiet until the row is hovered or selected */
+.monogram { display: inline-flex; opacity: 0.7; transition: opacity var(--dur-fast) var(--ease); }
+.row:hover .monogram, [aria-current] .monogram, [aria-selected="true"] .monogram { opacity: 1; }
 .projectPill {
   min-width: 14px;
   height: 14px;

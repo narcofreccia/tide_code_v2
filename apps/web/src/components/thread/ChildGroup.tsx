@@ -2,7 +2,9 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { groupActivities } from "@tide/client";
 import type { Activity, ActivityOf } from "@tide/contracts";
 import { useUi } from "../../state/ui.ts";
+import { useModel } from "../../state/model.ts";
 import { useRevealNonce } from "../../state/childReveal.ts";
+import { clockTime, plainPreview } from "../../lib/chatFormat.ts";
 import { ActivityGroup } from "./ActivityGroup.tsx";
 import { ActivityRow } from "./ActivityRow.tsx";
 import { Chevron } from "./Chevron.tsx";
@@ -11,10 +13,10 @@ import { Markdown } from "./Markdown.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Pill } from "../ui/Pill.tsx";
+import { ProviderLogo } from "../ui/ProviderLogo.tsx";
 import { useTurnSettled } from "./activities/turnSettled.ts";
 import styles from "./ActivityRow.module.css";
 import own from "./ChildGroup.module.css";
-
 
 /** A sub-agent named after a long command: the shimmer label cannot ellipsize (its sweep copy must match the drawn text), so cap it. */
 const LABEL_MAX = 72;
@@ -37,6 +39,7 @@ function childState(status: ActivityOf<"child">["status"], turnSettled: boolean)
 }
 
 const OPEN_NOTE = "running in the background — the thread continues when it reports";
+const STATE_WORD: Record<ChildState, string> = { running: "Running", done: "Finished", error: "Failed", open: "No result yet" };
 
 function StateMark({ state }: { state: ChildState }) {
   if (state === "running") return <LiveLabel text="…" />;
@@ -63,15 +66,22 @@ function ChildReport({ report }: { report: string }) {
   );
 }
 
-/** A harness sub-agent: name, type, state and one-line summary; opens to its report and its own rows. */
+/**
+ * A harness sub-agent or a delegate thread, as a card: the harness mark with a live status
+ * dot, the name over a one-line plain preview, and `Finished 16:39 ›` at the right. Opens to
+ * its report and its own rows; a delegate also jumps into its thread.
+ */
 export const ChildGroup = memo(function ChildGroup({ child, activities }: { child: ActivityOf<"child">; activities: Activity[] }) {
   const state = childState(child.status, useTurnSettled(child.turnId));
   const [open, setOpen] = useState(state === "running");
   const selectThread = useUi((s) => s.selectThread);
+  // a delegate runs on its own thread's harness; a native sub-agent on its parent's
+  const provider = useModel((s) => (child.childThreadId === undefined ? undefined : s.model.threads[child.childThreadId]?.provider) ?? s.model.threads[child.threadId]?.provider);
   const nodes = useMemo(() => groupActivities(activities.map((activity) => ({ kind: "activity" as const, activity }))), [activities]);
   const tone = state === "error" ? styles.error : state === "running" ? styles.running : state === "done" ? styles.ok : "";
   const report = child.report?.trim() ? child.report : undefined;
   const summary = child.summary ?? (state === "open" ? OPEN_NOTE : undefined);
+  const preview = summary === undefined ? undefined : plainPreview(summary);
   const label = child.work === "shell" ? "shell" : "subagent";
   const expandable = report !== undefined || nodes.length > 0;
   // "show in the transcript" from the background strip or a "reported" notice: open, scroll, focus
@@ -86,52 +96,69 @@ export const ChildGroup = memo(function ChildGroup({ child, activities }: { chil
   }, [reveal]);
 
   return (
-    <li className={styles.item} ref={itemRef} data-child-key={child.childKey}>
-      <div className={styles.row}>
+    <li className={`${styles.item} ${own.card}`} ref={itemRef} data-child-key={child.childKey} data-state={state}>
+      <div className={own.head}>
         <button
           type="button"
-          className={styles.rowBare}
+          className={own.main}
           aria-expanded={expandable ? open : undefined}
           onClick={() => setOpen((v) => !v)}
         >
-          <span className={`${styles.glyph} ${tone}`}>◇</span>
-          {state === "running" ? (
-            <LiveLabel className={styles.liveName} text={`${label}: ${capLabel(child.name)}`} />
-          ) : (
-            <span className={`${styles.name} ${styles.nameLong}`}>{label}: {child.name}</span>
-          )}
-          {child.description ? (
-            <Pill size="sm" className={own.type}>
-              {child.description}
-            </Pill>
-          ) : null}
-          <span className={own.summary} title={summary}>
-            {summary}
+          <span className={own.avatar}>
+            {child.work === "shell" ? (
+              <Icon name="terminal" size={14} />
+            ) : provider === undefined ? (
+              <Icon name="experts" size={14} />
+            ) : (
+              <ProviderLogo provider={provider} size={16} />
+            )}
+            <span className={own.dot} data-state={state} />
           </span>
-          <span className={`${styles.mark} ${tone}`}>
-            <StateMark state={state} />
-          </span>
-          {expandable ? (
-            <span className={styles.glyph}>
-              <Chevron open={open} />
+          <span className={own.stack}>
+            <span className={own.titleLine}>
+              {state === "running" ? (
+                <LiveLabel className={own.title} text={`${label}: ${capLabel(child.name)}`} />
+              ) : (
+                <span className={own.title}>{label}: {child.name}</span>
+              )}
+              {child.description ? (
+                <Pill size="sm" className={own.type}>
+                  {child.description}
+                </Pill>
+              ) : null}
             </span>
-          ) : null}
+            {preview === undefined || preview === "" ? null : (
+              <span className={own.summary} title={summary}>
+                {preview}
+              </span>
+            )}
+          </span>
+          <span className={own.status}>
+            <span className={`${own.mark} ${tone}`}>
+              <StateMark state={state} />
+            </span>
+            <span className={own.word}>{STATE_WORD[state]}</span>
+            <span className={own.time}>{clockTime(child.updatedAt)}</span>
+            {expandable ? <Chevron open={open} /> : null}
+          </span>
         </button>
         {child.childThreadId === undefined ? null : (
           <Button
-            variant="link"
-            className={styles.childLink}
+            variant="quiet"
+            className={own.openThread}
+            aria-label="open as thread"
+            title="Open the delegate's thread"
             onClick={() => selectThread(child.childThreadId ?? null)}
           >
-            open as thread
+            <Icon name="external" size={12} />
           </Button>
         )}
       </div>
       {open && expandable ? (
-        <div className={`${styles.nested} ${styles.child}`}>
+        <div className={own.body}>
           {report === undefined ? null : <ChildReport report={report} />}
           {nodes.length > 0 ? (
-            <ul className={styles.childRows}>
+            <ul className={`${styles.childRows} ${styles.nested}`}>
               {nodes.map((node) =>
                 node.kind === "group" ? (
                   <ActivityGroup key={node.id} activities={node.activities} />

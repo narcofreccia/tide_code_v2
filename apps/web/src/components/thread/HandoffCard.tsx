@@ -1,9 +1,12 @@
 import { memo, useState } from "react";
-import type { Handoff, Turn } from "@tide/contracts";
+import type { Handoff, ProviderKind, ProviderStatusDto, Turn } from "@tide/contracts";
 import { useHydratedBody } from "../../state/itemBodies.ts";
+import { useProviders } from "../../state/providers.ts";
+import { PROVIDER_LABELS } from "../../lib/vocab.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { Pill } from "../ui/Pill.tsx";
-import { Chevron } from "./Chevron.tsx";
+import { ProviderLogo, brandToneClass } from "../ui/ProviderLogo.tsx";
+import { TimelineDivider } from "./TimelineDivider.tsx";
 import styles from "./HandoffCard.module.css";
 import { plural } from "../../lib/format.ts";
 
@@ -16,32 +19,72 @@ export function handoffCoverage(handoff: Handoff): string {
   return `covers ${plural(n, "turn")}, ${m} omitted`;
 }
 
-/** The verbatim history a harness was given when the thread changed harness or forked. Collapsed by default. */
+/**
+ * What to call one side of a handoff: the harness's own label for the model ("Fable 5.2"),
+ * the raw model id when the harness does not list it, else the harness name.
+ */
+export function handoffSideName(providers: readonly ProviderStatusDto[], kind: ProviderKind, model: string | undefined): string {
+  if (model === undefined || model === "") return PROVIDER_LABELS[kind];
+  for (const p of providers) {
+    if (p.kind !== kind) continue;
+    const listed = p.models.find((m) => m.id === model);
+    if (listed !== undefined) return listed.label;
+  }
+  return model;
+}
+
+function Side({ kind, name }: { kind: ProviderKind; name: string }) {
+  return (
+    <span className={styles.side}>
+      <ProviderLogo provider={kind} size={14} />
+      <span className={brandToneClass(kind)}>{name}</span>
+    </span>
+  );
+}
+
+/**
+ * The seam where a thread changed harness or model, or was forked: a centred divider
+ * `⇄ Context handoff  [mark] Fable 5.2 → [mark] 4 Neon`. It opens to the history the next
+ * harness was given (hydrated in full on open when the snapshot was compacted).
+ */
 export const HandoffCard = memo(function HandoffCard({ handoff, delivery }: { handoff: Handoff; delivery: Turn["handoffDelivery"] }) {
   const [open, setOpen] = useState(false);
+  const providers = useProviders();
   const hydrated = useHydratedBody("handoff", handoff.id, handoff.threadId, handoff.textCompacted, open);
+  const from = handoff.fromProvider;
+  const fromName = from === undefined ? undefined : handoffSideName(providers, from, handoff.fromModel);
+  const toName = handoffSideName(providers, handoff.toProvider, handoff.toModel);
+  const mode = handoff.mode === "summary" ? "summary brief" : "verbatim";
   return (
-    <li className={styles.card}>
-      <button type="button" className={styles.head} aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Chevron open={open} />
-        <span className={styles.title}>Handoff</span>
+    <TimelineDivider
+      icon="arrowsSwap"
+      label="Context handoff"
+      testId="handoff"
+      expanded={open}
+      onClick={() => setOpen(!open)}
+      detail={
+        <span className={styles.route} aria-label={fromName === undefined ? `to ${toName}` : `${fromName} to ${toName}`}>
+          {from === undefined || fromName === undefined ? null : (
+            <>
+              <Side kind={from} name={fromName} />
+              <Icon name="arrowRight" size={12} className={styles.arrow} />
+            </>
+          )}
+          <Side kind={handoff.toProvider} name={toName} />
+        </span>
+      }
+    >
+      <div className={styles.facts}>
+        <Pill tone={handoff.mode === "summary" ? "accent" : "idle"}>{mode}</Pill>
         <Pill>{handoff.strategy}</Pill>
-        <span className={styles.meta}>{handoffCoverage(handoff)}</span>
         {delivery === undefined ? null : <Pill tone="accent">{delivery}</Pill>}
-        {handoff.fromProvider === undefined ? null : (
-          <span className={styles.meta} aria-label={`${handoff.fromProvider} to ${handoff.toProvider}`}>
-            {handoff.fromProvider}
-            <Icon name="arrowRight" size={12} />
-            {handoff.toProvider}
-          </span>
-        )}
-      </button>
-      {open ? (
-        <pre className={styles.text}>
-          {hydrated.loading ? `${handoff.text}\n\nLoading full handoff…` : handoff.text}
-          {hydrated.error === undefined ? null : `\n\n(${hydrated.error})`}
-        </pre>
-      ) : null}
-    </li>
+        <span className={styles.meta}>{handoffCoverage(handoff)}</span>
+        {handoff.summaryModel === undefined ? null : <span className={styles.meta}>brief by {handoff.summaryModel}</span>}
+      </div>
+      <pre className={styles.text}>
+        {hydrated.loading ? `${handoff.text}\n\nLoading full handoff…` : handoff.text}
+        {hydrated.error === undefined ? null : `\n\n(${hydrated.error})`}
+      </pre>
+    </TimelineDivider>
   );
 });

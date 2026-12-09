@@ -19,6 +19,11 @@
 /* a collapsed group or event count: a quiet inline line, as wide as its text */
 .groupRow { width: auto; max-width: 100%; }
 .groupLabel { flex: none; color: var(--text-2); }
+/* "Worked for 14s ›": the time leads, what was done follows quieter */
+.worked { flex: none; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.groupRow:hover .worked { color: var(--text); }
+.groupQuiet { flex: none; color: var(--muted); }
+.groupQuiet::before { content: "·"; margin-right: var(--sp-2); }
 .groupNames {
   min-width: 0;
   overflow: hidden;

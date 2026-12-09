@@ -1,5 +1,6 @@
 import type { ProviderKind } from "@tide/contracts";
-import { PROVIDER_LABELS, PROVIDER_MONOGRAMS } from "../../../lib/vocab.ts";
+import { PROVIDER_LABELS } from "../../../lib/vocab.ts";
+import { ProviderLogo } from "../ProviderLogo.tsx";
 import styles from "./StageList.module.css";
 
 /**
@@ -162,11 +163,11 @@ export function StageSubtitle({ children }: { children: React.ReactNode }) {
   return <span className={styles.subtitleText}>{children}</span>;
 }
 
-/** The harness monogram: one letter in a square, the full name as tooltip. */
+/** The harness's brand mark on a small tile, the full name as tooltip. */
 export function HarnessMark({ provider }: { provider: ProviderKind }) {
   return (
     <span className={styles.mark} title={PROVIDER_LABELS[provider]} aria-hidden="true">
-      {PROVIDER_MONOGRAMS[provider]}
+      <ProviderLogo provider={provider} size={14} />
     </span>
   );
 }

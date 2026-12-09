@@ -14,7 +14,8 @@ interface Props {
   onOpen: (open: boolean) => void;
 }
 
-const preview = (d: StashedDraft): string => {
+/** One line for a stashed prompt: its first line, `+2 img` when it carries images. */
+export const stashPreview = (d: StashedDraft): string => {
   const line = d.text.trim().split("\n")[0] ?? "";
   const label = line.length > 48 ? `${line.slice(0, 48)}…` : line;
   return d.images.length > 0 ? `${label || "(images)"} +${d.images.length} img` : label;
@@ -48,7 +49,7 @@ export const DraftsBar = memo(function DraftsBar({ threadId, restored, hasText, 
                   onOpen(false);
                 }}
               >
-                {preview(d)}
+                {stashPreview(d)}
               </button>
               <button type="button" className={styles.stashDrop} aria-label="Discard stash" onClick={() => removeStash(d.id)}>
                 <Icon name="close" size={14} />

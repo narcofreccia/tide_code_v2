@@ -61,6 +61,13 @@ export const ICONS = {
   sidebar: "M4 5h16v14H4zM9.5 5v14",
   eye: `M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z${circle(12, 12, 3)}`,
   ban: `${circle(12, 12, 8.5)}M6 6l12 12`,
+  arrowsSwap: "M4 8h15M15.5 4.5 19 8l-3.5 3.5M20 16H5M8.5 12.5 5 16l3.5 3.5",
+  circleStop: `${circle(12, 12, 8.5)}M9.5 9.5h5v5h-5z`,
+  github:
+    "M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21",
+  bookmark: "M6.5 3.5h11a1 1 0 0 1 1 1v16l-6.5-4.5-6.5 4.5v-16a1 1 0 0 1 1-1z",
+  reply: "M9.5 6 4 11.5 9.5 17M4 11.5h10a6 6 0 0 1 6 6v1",
+  fork: `${circle(6, 5, 2.5)}${circle(18, 5, 2.5)}${circle(12, 19, 2.5)}M6 7.5v1.5a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7.5M12 12v4.5`,
   /* Windows window buttons (frameless window): one maximise glyph for both states */
   windowMinimize: "M6.5 12h11",
   windowMaximize: "M6.5 6.5h11v11h-11z",

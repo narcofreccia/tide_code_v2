@@ -7,6 +7,8 @@ import { Button } from "../ui/Button.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Popover } from "../ui/Popover.tsx";
 import { StatusGlyph } from "../ui/StatusGlyph.tsx";
+import { ProviderLogo } from "../ui/ProviderLogo.tsx";
+import { PROVIDER_LABELS } from "../../lib/vocab.ts";
 import styles from "./ThreadHeader.module.css";
 
 /** "n delegated": the threads this one spawned, with a jump into each. */
@@ -36,7 +38,10 @@ export function DelegatesPopover({ threadId }: { threadId: string }) {
               >
                 <StatusGlyph status={d.status} {...(d.attention ? { attention: d.attention } : {})} />
                 <span className={styles.delegateTitle}>{d.title}</span>
-                <span className={styles.stat}>{d.provider}</span>
+                <span className={styles.stat}>
+                  <ProviderLogo provider={d.provider} size={12} />
+                  {PROVIDER_LABELS[d.provider]}
+                </span>
               </Button>
             </li>
           ))}

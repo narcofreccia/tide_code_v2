@@ -28,6 +28,7 @@ import { ContextMenu, type MenuItem, type MenuPosition } from "../ui/Menu.tsx";
 import { ThreadGlyph } from "../ui/StatusGlyph.tsx";
 import { MergeGlyph } from "../ui/VcsBadges.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { ProviderLogo } from "../ui/ProviderLogo.tsx";
 import { firstGrapheme } from "../ui/ProjectIcon.tsx";
 import { snoozeItems, threadMenu } from "./railMenus.ts";
 import { liveLabelFor, liveLabelKey, parseLiveLabelKey } from "../../lib/liveLabel.ts";
@@ -328,7 +329,7 @@ export const RailThreadRow = memo(function RailThreadRowView({ thread, childNode
               {unread ? <span className={styles.unread} aria-label="unread" role="img" title="New activity" /> : null}
               <span className={styles.meta}>
                 <span className={styles.monogram} title={harness}>
-                  {PROVIDER_MONOGRAMS[thread.provider]}
+                  <ProviderLogo provider={thread.provider} size={12} />
                 </span>
                 {projectTitle !== undefined ? (
                   <span className={styles.projectPill} title={projectTitle}>

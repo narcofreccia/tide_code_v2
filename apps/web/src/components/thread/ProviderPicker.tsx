@@ -19,6 +19,7 @@ import { Checkbox } from "../ui/Choice.tsx";
 import { HarnessMark } from "../ui/StageList/StageCard.tsx";
 import { Select, type SelectOption } from "../ui/Select.tsx";
 import styles from "./ProviderPicker.module.css";
+import { ProviderLogo } from "../ui/ProviderLogo.tsx";
 
 export interface ThreadDraft {
   provider: ProviderKind;
@@ -104,6 +105,7 @@ export function instanceOptions(
     return {
       value: id,
       label: reason ? `${name} · ${loading ? "checking…" : reason}` : name,
+      icon: <ProviderLogo provider={p.kind} size={14} />,
       ...(grouped ? { group: instanceGroup(p) } : {}),
       ...(reason === undefined ? {} : { disabled: true, title: reason }),
     };

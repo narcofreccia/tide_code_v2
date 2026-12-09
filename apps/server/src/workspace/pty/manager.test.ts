@@ -366,12 +366,12 @@ describe("PtyManager owners, env, commands and stop (fake backend)", () => {
         if (idx >= 0) scheduled.splice(idx, 1);
       };
     };
-    const ptys = new PtyManager({ backend: fake.backend, coalesceSchedule: schedule, scrollbackBytes: 12, coalesceMs: 16 });
+    const ptys = new PtyManager({ backend: fake.backend, scrollbackBytes: 12 });
     const ptyId = await ptys.create({ ownerId: "th-1", cwd: "/tmp", cols: 80, rows: 24 });
     const h = fake.handles[0]!;
 
     const sink1 = new Sink();
-    ptys.attach(ptyId, sink1.emit);
+    ptys.attach(ptyId, sink1.emit, { coalesceMs: 16, coalesceSchedule: schedule });
 
     // Emit a split emoji ("😀" = \uD83D + \uDE00) across two flushes
     h.data("hi\uD83D");

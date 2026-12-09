@@ -248,6 +248,7 @@ export function Select<T extends string>({
           setOpen(true);
         }}
       >
+        {selected?.icon === undefined ? null : <span className={styles.icon}>{selected.icon}</span>}
         <span className={styles.value}>{selected ? labelOf(selected) : placeholder}</span>
         <Icon name="chevronDown" size={12} className={styles.chevron} />
       </button>

@@ -27,21 +27,76 @@
 /* a new turn opens with --sp-6 of air (on top of the gap), no rule */
 .stream > [data-turn-start]:not(:first-child) { margin-top: calc(var(--sp-6) - var(--sp-2)); }
 .empty { flex: 1; padding: var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
-.newPill {
-  position: absolute;
-  left: 50%;
-  bottom: var(--sp-3);
-  transform: translateX(-50%);
+/* floating pills over the stream's foot: "Scroll to end" (centre) and "Stash 2" (right) */
+.pill {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
-  height: var(--activity-h);
+  height: 26px;
   padding: 0 var(--sp-3) 0 var(--sp-2);
   border: 1px solid var(--border-strong);
   border-radius: 999px;
-  background: var(--surface-raised);
-  color: var(--text);
+  background: color-mix(in srgb, var(--surface-raised) 88%, transparent);
+  backdrop-filter: blur(8px);
+  color: var(--text-2);
   font-size: var(--fs-sm);
   box-shadow: var(--shadow-pop);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-.newPill:hover { border-color: var(--accent); color: var(--accent); }
+.pill:hover { border-color: var(--accent); color: var(--text); }
+.endPill {
+  position: absolute;
+  left: 50%;
+  bottom: var(--sp-3);
+  translate: -50% 0;
+}
+/* new text arrived below: the accent says so */
+.endPill[data-new] { border-color: var(--accent); color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .endPill { transition: opacity var(--dur) var(--ease), translate var(--dur) var(--ease); }
+  @starting-style {
+    .endPill { opacity: 0; translate: -50% 6px; }
+  }
+}
+.stashPill { position: absolute; right: var(--sp-4); bottom: var(--sp-3); }
+.count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.stashList { list-style: none; margin: 0; padding: 0; min-width: 240px; max-width: 360px; }
+.stashItem { display: flex; align-items: center; gap: var(--sp-1); }
+.stashPick {
+  flex: 1;
+  min-width: 0;
+  height: var(--row-h);
+  padding: 0 var(--sp-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.stashPick:hover { background: var(--surface-hover); }
+.stashDrop {
+  flex: none;
+  display: inline-flex;
+  padding: var(--sp-1);
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.stashDrop:hover { color: var(--danger); }
+
+/* the turn minimap needs a gutter: shown from 760px, with room made beside a full-width column */
+.wrap { container-type: inline-size; }
+@container (max-width: 759px) {
+  .wrap > nav { display: none; }
+}
+@container (min-width: 760px) and (max-width: 1040px) {
+  .wrap:has(> nav) .stream { padding-left: 36px; }
+}

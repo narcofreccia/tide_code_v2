@@ -1,0 +1,15 @@
+.logo { flex: none; display: inline-block; vertical-align: middle; }
+.img { border-radius: var(--radius-sm); object-fit: contain; }
+
+.claude { color: var(--brand-claude); }
+.codex { color: var(--brand-codex); }
+.antigravity { color: var(--brand-antigravity); }
+.opencode { color: var(--brand-opencode); }
+.pi { color: var(--brand-pi); }
+.acp { color: var(--brand-acp); }
+
+.stopFrom { stop-color: var(--brand-antigravity-from); }
+.stopTo { stop-color: var(--brand-antigravity-to); }
+
+/* brand-coloured text (model names): a touch of weight so the accent reads at 12–13px */
+.tone { font-weight: var(--fw-medium); }

@@ -4,6 +4,7 @@ import type { Activity, ActivityOf, Turn } from "@tide/contracts";
 import { attachFakeStore, makeThread, makeTurn, modelWithTurns, resetUi } from "../../testHarness.ts";
 import { ActivityRow } from "./ActivityRow.tsx";
 import { ChildGroup } from "./ChildGroup.tsx";
+import { useUi } from "../../state/ui.ts";
 
 const base = { threadId: "t1", turnId: "u1", createdAt: 1, updatedAt: 1 };
 
@@ -157,5 +158,39 @@ describe("ChildGroup report", () => {
       </ul>,
     );
     expect(screen.getByRole("button", { name: "open as thread" })).toBeDefined();
+  });
+});
+
+describe("ChildGroup card", () => {
+  it("draws the harness mark with a status dot, a plain one-line preview, and `Finished hh:mm`", () => {
+    setup("completed");
+    const { container } = render(
+      <ul>
+        <ChildGroup child={{ ...child, status: "done", summary: "**Rebased** `#48486` onto [main](https://x.y/z)\nsecond line" }} activities={[]} />
+      </ul>,
+    );
+    expect(container.querySelector("svg[data-provider='claude']")).not.toBeNull();
+    expect(container.querySelector("[data-state='done']")).not.toBeNull();
+    const button = subagentButton();
+    expect(button.textContent).toContain("Rebased #48486 onto main");
+    expect(button.textContent).not.toContain("**");
+    expect(button.textContent).not.toContain("second line");
+    expect(button.textContent).toContain("Finished");
+    expect(button.textContent).toMatch(/\d\d:\d\d/);
+  });
+
+  it("uses the delegate thread's harness for its mark and opens that thread", () => {
+    const model = modelWithTurns(makeThread("t1"), [makeTurn("u1", { status: "completed" })]);
+    model.threads = { ...model.threads, d1: makeThread("d1", { provider: "antigravity", parentThreadId: "t1" }) };
+    attachFakeStore(model);
+    const { container } = render(
+      <ul>
+        <ChildGroup child={{ ...child, status: "error", childThreadId: "d1" }} activities={[]} />
+      </ul>,
+    );
+    expect(container.querySelector("svg[data-provider='antigravity']")).not.toBeNull();
+    expect(subagentButton().textContent).toContain("Failed");
+    fireEvent.click(screen.getByRole("button", { name: "open as thread" }));
+    expect(useUi.getState().selectedThreadId).toBe("d1");
   });
 });

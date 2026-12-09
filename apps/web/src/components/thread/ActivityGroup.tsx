@@ -1,6 +1,6 @@
 import { memo, useState } from "react";
 import type { ActivityOf } from "@tide/contracts";
-import { formatDuration, summarizeGroup } from "../../lib/activity.ts";
+import { formatElapsed, summarizeGroup } from "../../lib/activity.ts";
 import { ActivityRow } from "./ActivityRow.tsx";
 import { Chevron } from "./Chevron.tsx";
 import styles from "./ActivityRow.module.css";
@@ -28,7 +28,10 @@ function groupDuration(activities: ActivityOf<"tool">[]): number | undefined {
   return total;
 }
 
-/** Consecutive settled tool calls collapsed to one quiet line ("5 tool calls  Bash, Read, Edit…"). */
+/**
+ * Consecutive settled tool calls collapsed to one quiet line: `Worked for 14s › · 5 tool calls
+ * Bash, Read, Edit…` when the calls reported their time, `› 5 tool calls  Bash, Read…` otherwise.
+ */
 export const ActivityGroup = memo(function ActivityGroup({ activities }: { activities: ActivityOf<"tool">[] }) {
   const [open, setOpen] = useState(false);
   const names = groupToolNames(activities);
@@ -41,12 +44,23 @@ export const ActivityGroup = memo(function ActivityGroup({ activities }: { activ
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <span className={styles.glyph}>
-          <Chevron open={open} />
-        </span>
-        <span className={styles.groupLabel}>{summarizeGroup(activities)}</span>
+        {duration === undefined ? (
+          <>
+            <span className={styles.glyph}>
+              <Chevron open={open} />
+            </span>
+            <span className={styles.groupLabel}>{summarizeGroup(activities)}</span>
+          </>
+        ) : (
+          <>
+            <span className={styles.worked}>Worked for {formatElapsed(duration)}</span>
+            <span className={styles.glyph}>
+              <Chevron open={open} />
+            </span>
+            <span className={styles.groupQuiet}>{summarizeGroup(activities)}</span>
+          </>
+        )}
         {names === "" ? null : <span className={styles.groupNames}>{names}</span>}
-        {duration === undefined ? null : <span className={styles.duration}>{formatDuration(duration)}</span>}
       </button>
       {open ? (
         <ul className={`${styles.childRows} ${styles.nested}`}>

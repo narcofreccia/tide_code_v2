@@ -1,0 +1,9 @@
+.timing {
+  display: flex;
+  align-items: center;
+  min-height: var(--activity-h);
+  margin-top: var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}

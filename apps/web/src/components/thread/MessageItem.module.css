@@ -11,27 +11,59 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-/* plain text from the user keeps its own line breaks; rendered markdown does not */
+/*
+ * The user's prompt: a soft rounded bubble on the column's right, plain text keeping its own
+ * line breaks (rendered markdown does not). Replies stay full-width on the left edge.
+ */
+.user { align-items: flex-end; }
 .body[data-role="user"] {
-  max-width: var(--measure);
+  max-width: min(var(--measure), 88%);
   white-space: pre-wrap;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: var(--sp-2) var(--sp-3);
+  border-radius: 18px;
+  padding: var(--sp-2) var(--sp-4);
   color: var(--text);
+  line-height: 1.55;
 }
 .who {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--sp-2);
   max-width: var(--measure);
   min-height: var(--activity-h);
   color: var(--muted);
   font-size: var(--fs-xs);
 }
-/* hover/focus tools at the label's right: Copy, then the turn's ⋯ */
-.userTools { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: auto; }
+/* hover/focus tools left of the label: fold, Copy, then the turn's ⋯ */
+.userTools { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.foldUp { rotate: 180deg; }
+
+/* a long prompt folded to one line: [chat] First line  the rest… ⌄ */
+.folded {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: min(var(--measure), 88%);
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 var(--sp-3) 0 var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-base);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+.folded:hover { border-color: var(--border-strong); }
+.folded:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.foldedIcon { flex: none; color: var(--muted); }
+.foldedHead { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.foldedRest { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .userTools > :global(button) { opacity: 0; }
 .user:hover .userTools > :global(button),
 .userTools > :focus-visible { opacity: 1; }
@@ -104,12 +136,15 @@
   background: var(--accent-soft);
   text-decoration: underline;
 }
+/* inline code: a quiet pill with a hairline, mono a step down so it sits on the prose line */
 .markdown :global(code) {
   font-family: var(--font-mono);
-  font-size: var(--fs-sm);
+  font-size: 0.9em;
   background: var(--surface-2);
-  border-radius: 3px;
-  padding: 0.1em 0.3em;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.05em 0.35em;
+  color: var(--text);
 }
 .markdown :global(pre) {
   margin: 0 0 0.75em;
@@ -122,7 +157,7 @@
   font-size: var(--fs-sm);
   line-height: var(--lh-body);
 }
-.markdown :global(pre code) { background: none; padding: 0; border-radius: 0; }
+.markdown :global(pre code) { background: none; border: none; padding: 0; border-radius: 0; font-size: inherit; color: inherit; }
 .markdown :global(table) {
   display: block;
   max-width: 100%;
@@ -199,11 +234,27 @@
   color: var(--muted);
 }
 
-/* the turn footer: one quiet line under the reply */
+/* under a reply: the action strip (Copy · Fork · Quote · time), then the turn's cost */
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  margin-top: var(--sp-2);
+  min-height: var(--activity-h);
+}
+.footer[data-pinned] { margin-top: var(--sp-3); }
+.stamp {
+  margin-left: var(--sp-1);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* the turn's cost: one quiet run beside the strip */
 .meta {
   display: flex;
   gap: var(--sp-2);
-  margin-top: var(--sp-4);
   color: var(--muted);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
@@ -233,8 +284,17 @@
 }
 .fileChip:hover { border-color: var(--accent); }
 
-/* hover actions under an assistant reply */
-.actions { display: inline-flex; align-items: center; gap: var(--sp-1); opacity: 0; }
+/* the strip shows on hover; on a turn's last reply it stays, quiet, as the turn's footer */
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: calc(-1 * var(--sp-1));
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.footer[data-pinned] .actions { opacity: 0.75; }
 .assistant:hover .actions,
 .actions:focus-within { opacity: 1; }
 /* touch has no hover: the tools stay visible */

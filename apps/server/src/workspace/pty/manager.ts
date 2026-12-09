@@ -38,10 +38,6 @@ export interface PtyManagerOptions {
   stopPollMs?: number;
   /** a shell's live child pids (default: a `ps` walk) */
   children?: (pid: number) => Promise<number[]>;
-  /** output coalescing window in ms (default 16; 0 disables coalescing) */
-  coalesceMs?: number;
-  /** injectable timer for the output coalescer (separate from `schedule` used by commandDelayMs) */
-  coalesceSchedule?: (fn: () => void, ms: number) => () => void;
 }
 
 /** A terminal to open. `ownerId` is a thread id, or `run:<projectId>` for run-stack services. */
@@ -73,16 +69,12 @@ interface Entry {
   exited: Promise<void>;
   scrollback: ScrollbackChunk[];
   scrollbackBytes: number;
-  /** monotonic chunk sequence number; increments on each flushed output chunk */
+  /** monotonic chunk sequence number; increments on each output chunk */
   seq: number;
   /** seq immediately preceding `scrollback[0]` (0 while nothing has been evicted) */
   baseSeq: number;
-  /** pending coalesced output waiting for the 16ms timer or size cap */
-  pending: string[];
-  pendingChars: number;
   /** trailing unpaired UTF-16 high surrogate held until the next chunk arrives */
   pendingSurrogate: string;
-  cancelCoalesce: (() => void) | undefined;
   listeners: Set<(chunk: PtyChunk) => void>;
   title: string | undefined;
   fallbackTitle: string;
@@ -129,8 +121,6 @@ export class PtyManager {
   #commandDelayMs: number;
   #stopPollMs: number;
   #children: (pid: number) => Promise<number[]>;
-  #coalesceMs: number;
-  #coalesceSchedule: (fn: () => void, ms: number) => () => void;
   #ptys = new Map<string, Entry>();
   #announced = false;
 
@@ -146,8 +136,6 @@ export class PtyManager {
     this.#commandDelayMs = options.commandDelayMs ?? COMMAND_DELAY_MS;
     this.#stopPollMs = Math.max(1, options.stopPollMs ?? STOP_POLL_MS);
     this.#children = options.children ?? childPids;
-    this.#coalesceMs = options.coalesceMs ?? PTY_COALESCE_MS;
-    this.#coalesceSchedule = options.coalesceSchedule ?? realSchedule;
   }
 
   create(spec: PtyCreateSpec): Promise<string>;
@@ -212,10 +200,7 @@ export class PtyManager {
       scrollbackBytes: 0,
       seq: 0,
       baseSeq: 0,
-      pending: [],
-      pendingChars: 0,
       pendingSurrogate: "",
-      cancelCoalesce: undefined,
       listeners: new Set(),
       title: undefined,
       fallbackTitle: basename(file),
@@ -228,12 +213,12 @@ export class PtyManager {
     const typeCommand = this.#commandTyper(entry, spec.command);
     handle.onData((data) => {
       this.#readTitle(entry, data);
-      this.#enqueueOutput(entry, data);
+      this.#emitData(entry, data, false);
       typeCommand();
     });
     handle.onExit((exit) => {
       if (!entry.alive) return;
-      this.#flushPending(entry, true);
+      if (entry.pendingSurrogate !== "") this.#emitData(entry, "", true);
       entry.alive = false;
       entry.exit = exit;
       const chunk: PtyChunk = { kind: "exit", ...exit };
@@ -249,11 +234,19 @@ export class PtyManager {
 
   /**
    * Replays the scrollback as one chunk (or only chunks newer than `afterSeq` when still in the
-   * ring buffer), then streams live output. Returns the detach function.
+   * ring buffer), then streams live output. Set `coalesceMs` > 0 (e.g. for WS clients) to batch
+   * rapid live output frames without delaying internal listeners like `RunSupervisor`.
    */
-  attach(ptyId: string, emit: (chunk: PtyChunk) => void, options?: { afterSeq?: number | undefined }): () => void {
+  attach(
+    ptyId: string,
+    emit: (chunk: PtyChunk) => void,
+    options?: {
+      afterSeq?: number | undefined;
+      coalesceMs?: number | undefined;
+      coalesceSchedule?: ((fn: () => void, ms: number) => () => void) | undefined;
+    },
+  ): () => void {
     const entry = this.#require(ptyId);
-    this.#flushPending(entry, false);
     const afterSeq = options?.afterSeq;
     const incremental = afterSeq !== undefined && afterSeq >= entry.baseSeq && afterSeq <= entry.seq;
     const replay = incremental
@@ -270,9 +263,50 @@ export class PtyManager {
       emit({ kind: "exit", ...(entry.exit ?? {}) });
       return () => undefined;
     }
-    entry.listeners.add(emit);
+    const coalesceMs = options?.coalesceMs ?? 0;
+    if (coalesceMs <= 0) {
+      entry.listeners.add(emit);
+      return () => {
+        entry.listeners.delete(emit);
+      };
+    }
+    const schedule = options?.coalesceSchedule ?? realSchedule;
+    let parts: string[] = [];
+    let chars = 0;
+    let lastSeq: number | undefined;
+    let cancelTimer: (() => void) | undefined;
+    const flush = (): void => {
+      cancelTimer?.();
+      cancelTimer = undefined;
+      if (parts.length === 0) return;
+      const data = parts.length === 1 ? parts[0]! : parts.join("");
+      const seq = lastSeq;
+      parts = [];
+      chars = 0;
+      emit({ kind: "data", data, ...(seq !== undefined ? { seq } : {}) });
+    };
+    const listener = (chunk: PtyChunk): void => {
+      if (chunk.kind !== "data" || chunk.reset === true) {
+        flush();
+        emit(chunk);
+        return;
+      }
+      parts.push(chunk.data);
+      chars += chunk.data.length;
+      if (chunk.seq !== undefined) lastSeq = chunk.seq;
+      if (chars >= PTY_COALESCE_MAX_CHARS) {
+        flush();
+        return;
+      }
+      cancelTimer ??= schedule(flush, coalesceMs);
+    };
+    entry.listeners.add(listener);
     return () => {
-      entry.listeners.delete(emit);
+      cancelTimer?.();
+      cancelTimer = undefined;
+      parts = [];
+      chars = 0;
+      entry.listeners.delete(listener);
     };
   }
 
@@ -402,8 +436,6 @@ export class PtyManager {
   /** Kills every terminal; called when the server closes. */
   closeAll(): void {
     for (const entry of this.#ptys.values()) {
-      entry.cancelCoalesce?.();
-      entry.cancelCoalesce = undefined;
       if (entry.reaper !== undefined) clearTimeout(entry.reaper);
       entry.listeners.clear();
       if (!entry.alive) continue;
@@ -442,26 +474,9 @@ export class PtyManager {
     });
   }
 
-  #enqueueOutput(entry: Entry, raw: string): void {
-    if (raw === "") return;
-    entry.pending.push(raw);
-    entry.pendingChars += raw.length;
-    if (this.#coalesceMs <= 0 || entry.pendingChars >= PTY_COALESCE_MAX_CHARS) {
-      this.#flushPending(entry, false);
-      return;
-    }
-    if (entry.cancelCoalesce === undefined) {
-      entry.cancelCoalesce = this.#coalesceSchedule(() => this.#flushPending(entry, false), this.#coalesceMs);
-    }
-  }
-
-  #flushPending(entry: Entry, final: boolean): void {
-    entry.cancelCoalesce?.();
-    entry.cancelCoalesce = undefined;
-    if (entry.pending.length === 0 && (!final || entry.pendingSurrogate === "")) return;
-    let data = entry.pendingSurrogate + entry.pending.join("");
-    entry.pending = [];
-    entry.pendingChars = 0;
+  #emitData(entry: Entry, raw: string, final: boolean): void {
+    if (raw === "" && (!final || entry.pendingSurrogate === "")) return;
+    let data = entry.pendingSurrogate + raw;
     entry.pendingSurrogate = "";
     if (!final && data.length > 0) {
       const last = data.charCodeAt(data.length - 1);

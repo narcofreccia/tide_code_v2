@@ -50,6 +50,18 @@ export function formatDuration(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
 }
 
+/** Wall-clock spans for people: `7.1s`, `14s`, `9m 18s`, `2h 5m`. */
+export function formatElapsed(ms: number): string {
+  const s = Math.max(0, ms) / 1000;
+  if (s < 10) return `${s.toFixed(1)}s`;
+  if (s < 60) return `${Math.round(s)}s`;
+  const total = Math.round(s);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m ${total % 60}s`;
+}
+
 const VERBS: [RegExp, string, string][] = [
   [/^(read|view|cat)$/i, "read", "files"],
   [/^(edit|write|multiedit|patch|apply_patch)$/i, "edited", "files"],

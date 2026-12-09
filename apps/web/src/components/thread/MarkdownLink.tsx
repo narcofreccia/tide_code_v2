@@ -19,6 +19,9 @@ import { useUi } from "../../state/ui.ts";
 import { openFileTab, setQuickOpen } from "../../state/workbench.ts";
 import { revealInTree } from "../workbench/tree/revealInTree.ts";
 import { InCodeBlock } from "./VisualBlocks.tsx";
+import { Icon } from "../ui/Icon.tsx";
+import { GH_REF_SCHEME, githubRepoOf, parseGithubUrl } from "./remarkPrLinks.ts";
+import styles from "./MarkdownChips.module.css";
 
 export { parseFileLink, relativeToRoot, type ParsedFileLink } from "../../lib/markdownPaths.ts";
 
@@ -45,6 +48,8 @@ export function markdownUrlTransform(url: string): string {
   if (scheme.length === 1 && /^[a-zA-Z]:[\\/]/.test(trimmed)) return trimmed;
   // Bare filename with colon line number like `SubtitlesSheet.tsx:14-22`
   if (isBareFileLineRef(trimmed)) return trimmed;
+  // `#123` placeholders from remarkPrLinks, resolved against the thread's repo by MarkdownLink
+  if (trimmed.startsWith(GH_REF_SCHEME)) return trimmed;
   return ALLOWED_SCHEMES.has(scheme) ? trimmed : "";
 }
 
@@ -210,6 +215,57 @@ export async function openMarkdownHref(href: string | undefined, threadId?: stri
   await openResolvedTarget(resolved, activeThreadId);
 }
 
+/** The GitHub `owner/name` of the thread's project, when its origin is on GitHub. */
+function useGithubRepo(threadId: string | undefined): { owner: string; repo: string } | undefined {
+  const selected = useUi((s) => s.selectedThreadId);
+  const id = threadId ?? selected ?? undefined;
+  const remote = useModel((s) => {
+    const thread = id === undefined ? undefined : s.model.threads[id];
+    return thread === undefined ? undefined : s.model.projects[thread.projectId]?.repo?.remoteUrl;
+  });
+  return githubRepoOf(remote);
+}
+
+/** `[octocat] #48486`: a PR or issue reference, opened in the browser. */
+function GithubBadge({ url, text, title, threadId }: { url: string; text: React.ReactNode; title: string; threadId: string | undefined }) {
+  return (
+    <a
+      href={url}
+      title={title}
+      className={styles.gh}
+      data-gh-ref=""
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(event) => {
+        event.preventDefault();
+        void openMarkdownHref(url, threadId);
+      }}
+    >
+      <Icon name="github" size={12} className={styles.ghIcon} />
+      <span>{text}</span>
+    </a>
+  );
+}
+
+/** A `tide-gh:N` placeholder: a badge on a GitHub project, the plain `#N` text elsewhere. */
+function GithubRef({ number, threadId }: { number: string; threadId: string | undefined }) {
+  const repo = useGithubRepo(threadId);
+  if (repo === undefined) return <>#{number}</>;
+  // GitHub redirects /issues/N to /pull/N when N is a pull request
+  const url = `https://github.com/${repo.owner}/${repo.repo}/issues/${number}`;
+  return <GithubBadge url={url} text={`#${number}`} title={`${repo.owner}/${repo.repo}#${number}`} threadId={threadId} />;
+}
+
+/** An explicit github.com PR/issue URL; a bare autolink reads `#N` (`owner/name#N` for another repo). */
+function GithubUrlLink({ href, children, threadId }: { href: string; children: React.ReactNode; threadId: string | undefined }) {
+  const ref = parseGithubUrl(href)!;
+  const repo = useGithubRepo(threadId);
+  const same = repo !== undefined && repo.owner.toLowerCase() === ref.owner.toLowerCase() && repo.repo.toLowerCase() === ref.repo.toLowerCase();
+  const autolink = typeof children === "string" ? children.trim() === href.trim() : Array.isArray(children) && children.join("").trim() === href.trim();
+  const short = same ? `#${ref.number}` : `${ref.owner}/${ref.repo}#${ref.number}`;
+  return <GithubBadge url={href} text={autolink ? short : children} title={href} threadId={threadId} />;
+}
+
 /** Safe markdown `<a>` renderer: opens in-repo files in the Workbench, external files/URLs cleanly without reloading Tide. */
 export function MarkdownLink({
   href,
@@ -219,6 +275,14 @@ export function MarkdownLink({
   ...rest
 }: AnchorHTMLAttributes<HTMLAnchorElement> & { node?: unknown }) {
   const threadId = useContext(MarkdownThreadContext);
+  if (typeof href === "string" && href.startsWith(GH_REF_SCHEME)) return <GithubRef number={href.slice(GH_REF_SCHEME.length)} threadId={threadId} />;
+  if (typeof href === "string" && parseGithubUrl(href) !== undefined) {
+    return (
+      <GithubUrlLink href={href} threadId={threadId}>
+        {children}
+      </GithubUrlLink>
+    );
+  }
   const isHttp = typeof href === "string" && /^https?:\/\//i.test(href.trim());
   const resolvedHref = href && href.trim() !== "" ? href : undefined;
   return (
@@ -310,11 +374,14 @@ export function MarkdownCode({
     );
   }
 
+  const chip = target.kind === "dir" ? "dir" : target.kind === "file" ? "file" : undefined;
   return (
     <a
       href={targetHref(target)}
       title={targetTitle(target)}
       data-code-link=""
+      data-chip={chip}
+      className={chip === undefined ? undefined : styles.chip}
       draggable={false}
       onClick={(event) => {
         event.preventDefault();
@@ -322,6 +389,7 @@ export function MarkdownCode({
         void openResolvedTarget(target, threadId);
       }}
     >
+      {chip === undefined ? null : <Icon name={chip === "dir" ? "folder" : "file"} size={12} className={styles.chipIcon} />}
       <code className={className} {...rest}>
         {children}
       </code>

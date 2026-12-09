@@ -64,10 +64,13 @@ describe("Stream R4 rows", () => {
     model.handoffs = { h1: handoff };
     attachFakeStore(model);
     render(<Stream threadId="t1" provider="codex" />);
+    // a centred divider, collapsed: the route only
+    const divider = screen.getByRole("button", { name: /Context handoff/ });
+    expect(divider.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("verbatim history")).toBeNull();
+    fireEvent.click(divider);
     expect(screen.getByText("covers 3 turns, 1 omitted")).toBeDefined();
     expect(screen.getByText("inline")).toBeDefined();
-    expect(screen.queryByText("verbatim history")).toBeNull();
-    fireEvent.click(screen.getByText("Handoff"));
     expect(screen.getByText("verbatim history")).toBeDefined();
   });
 

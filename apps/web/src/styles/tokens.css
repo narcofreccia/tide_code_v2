@@ -38,6 +38,16 @@
   --st-interrupted: #e0794f;
   --st-interrupted-soft: rgba(224, 121, 79, 0.16);
 
+  /* harness brand accents (ProviderLogo, brand-coloured model names) */
+  --brand-claude: #d97757;
+  --brand-codex: #3ecf9e;
+  --brand-antigravity: #7b8cff;
+  --brand-antigravity-from: #a08bff;
+  --brand-antigravity-to: #4fa8ff;
+  --brand-opencode: #e8b04a;
+  --brand-pi: #b48cff;
+  --brand-acp: #4fc3d9;
+
   /* type scale (docs/design/ui.md § Visual system) */
   --fs-xs: 11px; /* group/section labels (uppercase, semibold, tracked); monospace inline content */
   --fs-sm: 12px; /* meta: times, pills, help text, status bar */
@@ -146,6 +156,15 @@
     --st-idle-soft: rgba(93, 101, 120, 0.12);
     --st-interrupted: #b84f1f;
     --st-interrupted-soft: rgba(184, 79, 31, 0.12);
+
+    --brand-claude: #c15f3c;
+    --brand-codex: #0e8a6a;
+    --brand-antigravity: #3d5bf5;
+    --brand-antigravity-from: #6a4ff0;
+    --brand-antigravity-to: #1f7ae0;
+    --brand-opencode: #a87410;
+    --brand-pi: #6d4fd6;
+    --brand-acp: #13849a;
   }
 }
 
@@ -186,6 +205,15 @@
   --st-idle-soft: rgba(93, 101, 120, 0.12);
   --st-interrupted: #b84f1f;
   --st-interrupted-soft: rgba(184, 79, 31, 0.12);
+
+  --brand-claude: #c15f3c;
+  --brand-codex: #0e8a6a;
+  --brand-antigravity: #3d5bf5;
+  --brand-antigravity-from: #6a4ff0;
+  --brand-antigravity-to: #1f7ae0;
+  --brand-opencode: #a87410;
+  --brand-pi: #6d4fd6;
+  --brand-acp: #13849a;
 }
 
 :root[data-theme="dark"] {
@@ -227,4 +255,14 @@
   --st-idle-soft: rgba(139, 147, 163, 0.14);
   --st-interrupted: #e0794f;
   --st-interrupted-soft: rgba(224, 121, 79, 0.16);
+
+  /* harness brand accents (ProviderLogo, brand-coloured model names) */
+  --brand-claude: #d97757;
+  --brand-codex: #3ecf9e;
+  --brand-antigravity: #7b8cff;
+  --brand-antigravity-from: #a08bff;
+  --brand-antigravity-to: #4fa8ff;
+  --brand-opencode: #e8b04a;
+  --brand-pi: #b48cff;
+  --brand-acp: #4fc3d9;
 }

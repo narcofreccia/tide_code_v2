@@ -4,7 +4,7 @@ import { openDatabase } from "../db/sqlite.ts";
 import { Engine } from "../orchestration/engine.ts";
 import { EventStore } from "../orchestration/store.ts";
 import { ManualClock } from "../decisions/testing.ts";
-import { ProviderReactor, type ReactorOptions } from "./reactor.ts";
+import { HANDOFF_READY_WAIT_MS, ProviderReactor, type ReactorOptions } from "./reactor.ts";
 import { DriverRegistry } from "./registry.ts";
 import { SessionDirectory } from "./sessions.ts";
 import { awaitInterrupt, awaitSteer, createFakeDriver, emit, type FakeDriverControl } from "./testing/fakeDriver.ts";
@@ -279,7 +279,7 @@ describe("ProviderReactor: handoff judge window", () => {
     });
     await h.engine.dispatch({ type: "turn.request", threadId: h.threadId, text: "next" });
     await asked;
-    clock.advance(1_500);
+    clock.advance(HANDOFF_READY_WAIT_MS);
     await h.reactor.drain();
     const handoff = first(h.events, "handoff.recorded").handoff;
     expect(h.codex.sessionFor(h.threadId)?.inputs[0]?.text).toBe(`${handoff.text}\n\n---\n\nUser message:\nnext`);
