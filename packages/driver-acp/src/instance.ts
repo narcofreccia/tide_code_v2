@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import type { CompletionRequest, CompletionResult, DriverEnv, OpenSessionOptions, ProviderInstance, ProviderKind, ProviderSession, ProviderStatus, SlashCommandInfo } from "@tide/contracts";
 import { AntigravityTranscriptUsage } from "./antigravity-usage.ts";
@@ -95,7 +96,17 @@ export class AcpInstance implements ProviderInstance {
   async openSession(options: OpenSessionOptions): Promise<ProviderSession> {
     const args = this.#config.args ?? [];
     this.#env.log(`[acp:${this.#label}] ${this.#config.command} ${args.join(" ")}`);
-    const child = this.#deps.spawn(this.#config.command, args, { cwd: options.cwd, env: agentEnv(this.#config, this.#env, options.env) });
+    const notFoundError = (): Error =>
+      options.cwd !== "" && !existsSync(options.cwd)
+        ? new Error(`${this.#label} could not be started: working directory does not exist (${options.cwd})`)
+        : new Error((this.#flavor.notInstalledHint ?? installHint)(this.#label, this.#config.command));
+    let child;
+    try {
+      child = this.#deps.spawn(this.#config.command, args, { cwd: options.cwd, env: agentEnv(this.#config, this.#env, options.env) });
+    } catch (error) {
+      if (isNotFound(error)) throw notFoundError();
+      throw error;
+    }
     const home = this.#config.home ?? this.#env.instance?.home ?? homedir();
     const session = new AcpSession(child, options, {
       config: this.#config,
@@ -118,7 +129,7 @@ export class AcpInstance implements ProviderInstance {
       await session.start(CLIENT_VERSION);
     } catch (error) {
       await session.close();
-      if (isNotFound(error)) throw new Error((this.#flavor.notInstalledHint ?? installHint)(this.#label, this.#config.command));
+      if (isNotFound(error)) throw notFoundError();
       throw error; // AcpAuthRequiredError carries the agent's login hint
     }
     const settings = session.settings;

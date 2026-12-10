@@ -38,8 +38,9 @@ describe("ProviderCard install steps", () => {
 
   it("shows the sub-agent mode selector only on Codex cards, defaulting to Proactive", () => {
     const codex = PROVIDER_FIXTURE.find((p) => p.kind === "codex")!;
-    render(<ProviderCard status={codex} />);
+    const { container } = render(<ProviderCard status={codex} />);
     const select = screen.getByLabelText("Codex sub-agent mode");
     expect(select.textContent).toContain("Proactive");
+    expect(container.querySelector('svg[data-provider="codex"]')).not.toBeNull();
   });
 });

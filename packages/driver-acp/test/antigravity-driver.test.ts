@@ -455,4 +455,18 @@ describe("Antigravity & ACP optimizations", () => {
     expect(bgEvents.at(-1)).toEqual({ type: "settled", status: "completed" });
     await session.close();
   });
+
+  it("openSession distinguishes a missing working directory from a missing agy binary on ENOENT", async () => {
+    const missingDir = join(tmpdir(), `tide-agy-missing-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    const instanceMissingCwd = createAntigravityInstance({}, env(), { spawn: spawnSeq(enoent()) });
+    await expect(
+      instanceMissingCwd.openSession({ threadId: "t1", cwd: missingDir, mode: "approval-required", interaction: "default", mcpServers: [] }),
+    ).rejects.toThrow(`Antigravity could not be started: working directory does not exist (${missingDir})`);
+
+    const existingDir = realpathSync(mkdtempSync(join(tmpdir(), "tide-agy-exists-")));
+    const instanceMissingBin = createAntigravityInstance({}, env(), { spawn: spawnSeq(enoent()) });
+    await expect(
+      instanceMissingBin.openSession({ threadId: "t1", cwd: existingDir, mode: "approval-required", interaction: "default", mcpServers: [] }),
+    ).rejects.toThrow(`\`agy\` not found`);
+  });
 });

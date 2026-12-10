@@ -19,11 +19,13 @@ class MockQuery {
   models: (string | undefined)[] = [];
   setPermissionModeImpl: ((mode: string) => Promise<void>) | undefined;
   contextUsage: { totalTokens: number; rawMaxTokens: number } | undefined;
+  failWith: Error | undefined;
   readonly options: Record<string, unknown>;
   constructor(options: Record<string, unknown>) {
     this.options = options;
   }
   async *[Symbol.asyncIterator](): AsyncGenerator<ClaudeMessage, void> {
+    if (this.failWith) throw this.failWith;
     yield* this.messages.drain();
   }
   async interrupt(): Promise<void> {
@@ -294,6 +296,49 @@ describe("ClaudeSession", () => {
     await done2;
     expect(second.at(-1)).toEqual({ type: "settled", status: "completed" });
     expect(first.at(-1)).toEqual({ type: "settled", status: "completed" });
+  });
+
+  it("resets a failed or ended query so the next turn launches a fresh CLI process", async () => {
+    const queries: MockQuery[] = [];
+    const env: DriverEnv = { dataDir: tmpdir(), log: () => undefined };
+    let call = 0;
+    const queryFn: QueryFn = ({ options }) => {
+      const q = new MockQuery(options ?? {});
+      if (call === 0) q.failWith = new Error("spawn ENOENT");
+      call++;
+      queries.push(q);
+      return q as unknown as ReturnType<QueryFn>;
+    };
+    const session = new ClaudeSession(
+      { costStatesImpl: async () => [] },
+      env,
+      { threadId: "t1", cwd: tmpdir(), mode: "approval-required", interaction: "default", mcpServers: [] },
+      queryFn,
+    );
+
+    const first: NormalizedEvent[] = [];
+    await collect(session.send({ text: "one" }), first);
+    expect(first.at(-1)).toEqual({ type: "settled", status: "error", error: "spawn ENOENT" });
+
+    // Second turn must open a brand-new query rather than reading EOF from the dead iterator
+    const second: NormalizedEvent[] = [];
+    const done2 = collect(session.send({ text: "two" }), second);
+    await tick();
+    expect(queries).toHaveLength(2);
+    queries[1]!.messages.close();
+    await done2;
+    expect(second.at(-1)).toEqual({ type: "settled", status: "error", error: "claude stream ended before the turn settled" });
+
+    // Third turn after early EOF must also open a fresh query and succeed
+    const third: NormalizedEvent[] = [];
+    const done3 = collect(session.send({ text: "three" }), third);
+    await tick();
+    expect(queries).toHaveLength(3);
+    queries[2]!.init();
+    queries[2]!.result();
+    await done3;
+    expect(third.at(-1)).toEqual({ type: "settled", status: "completed" });
+    await session.close();
   });
 
   it("refuses a second concurrent turn", async () => {

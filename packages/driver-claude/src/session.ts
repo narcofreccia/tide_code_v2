@@ -473,7 +473,7 @@ export class ClaudeSession implements ProviderSession {
         this.#started = true;
         if (!step.done && step.value.type === "result") await this.#usage.ready();
         if (step.done) {
-          this.#abandonBackground();
+          this.#resetQuery();
           mailbox.push({ type: "settled", status: this.#interruptRequested ? "interrupted" : "error", error: "claude stream ended before the turn settled" });
           return;
         }
@@ -501,7 +501,7 @@ export class ClaudeSession implements ProviderSession {
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.#abandonBackground();
+      this.#resetQuery();
       mailbox.push({ type: "settled", status: this.#interruptRequested ? "interrupted" : "error", error: markResumeRefused(message, this.#resumed) });
     } finally {
       mailbox.close();

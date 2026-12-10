@@ -41,20 +41,34 @@ export async function createWorktree(env: VcsEnv, threadId: string, startRef?: s
 }
 
 /**
- * A turn of a thread whose worktree could not be created: an error row on the turn, then the
- * turn settles as an error before the provider reactor opens a session (it re-checks the
- * status once the before-gate opens). Returns false when the thread has no such failure.
+ * A turn of a thread whose worktree could not be created, or whose attached worktree directory
+ * was removed on disk: an error row on the turn, then the turn settles as an error before the
+ * provider reactor opens a session (it re-checks the status once the before-gate opens).
+ * Returns false when the thread's checkout is usable.
  */
 export async function refuseWithoutWorktree(env: VcsEnv, threadId: string, turnId: string): Promise<boolean> {
+  const thread = env.engine.getModel().threads[threadId];
   const reason = env.worktreeFailures.get(threadId);
-  if (reason === undefined || env.engine.getModel().threads[threadId]?.worktreePath !== undefined) return false;
-  try {
-    await post(env, threadId, turnId, "error", worktreeFailureText(reason));
-    await dispatch(env, { type: "turn.settle", turnId, status: "error", error: "no worktree: this thread will not run in the project's main checkout" });
-  } finally {
-    env.checkpoints.release(turnId);
+  if (reason !== undefined && thread?.worktreePath === undefined) {
+    try {
+      await post(env, threadId, turnId, "error", worktreeFailureText(reason));
+      await dispatch(env, { type: "turn.settle", turnId, status: "error", error: "no worktree: this thread will not run in the project's main checkout" });
+    } finally {
+      env.checkpoints.release(turnId);
+    }
+    return true;
   }
-  return true;
+  if (thread?.worktreePath !== undefined && !existsSync(thread.worktreePath)) {
+    const text = `Worktree directory is missing on disk (${thread.worktreePath}). Archive this thread or start a new thread.`;
+    try {
+      await post(env, threadId, turnId, "error", text);
+      await dispatch(env, { type: "turn.settle", turnId, status: "error", error: text });
+    } finally {
+      env.checkpoints.release(turnId);
+    }
+    return true;
+  }
+  return false;
 }
 
 /**

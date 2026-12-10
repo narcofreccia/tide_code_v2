@@ -673,6 +673,15 @@ export class ProviderReactor {
     return { id: this.#newId(), threadId, turnId, kind: "error", text, createdAt: at, updatedAt: at };
   }
 
+  #hasErrorRow(threadId: string, turnId: string): boolean {
+    const model = this.#engine.getModel();
+    return (model.threadTimeline[threadId] ?? []).some((entry) => {
+      if (entry.kind !== "activity") return false;
+      const activity = model.activities[entry.id];
+      return activity?.turnId === turnId && activity.kind === "error";
+    });
+  }
+
   /** Translates one NormalizedEvent into internal commands; true when the turn settled. */
   async #ingest(threadId: string, turnId: string, event: NormalizedEvent, run: TurnRun): Promise<boolean> {
     const state = this.#state(threadId);
@@ -754,6 +763,9 @@ export class ProviderReactor {
         const thread = this.#engine.getModel().threads[threadId];
         const refused = event.status === "error" && thread !== undefined ? resumeRefusedRow(event.error, this.#sessions.labelOf(thread), () => ({ id: this.#newId(), threadId, turnId, at: this.#now() })) : undefined;
         if (refused !== undefined) await this.#dispatch({ type: "activity.upsert", activity: refused.activity });
+        else if (event.status === "error" && event.error !== undefined && event.error !== "" && !this.#hasErrorRow(threadId, turnId)) {
+          await this.#dispatch({ type: "activity.upsert", activity: this.#errorActivity(threadId, turnId, event.error) });
+        }
         const error = refused?.error ?? event.error;
         await this.#measured(threadId);
         await this.#dispatch({ type: "turn.settle", turnId, status: event.status, ...(error !== undefined ? { error } : {}), ...(event.status !== "completed" ? this.#holdQueue(threadId, run) : {}) });

@@ -438,4 +438,23 @@ describe("VcsReactor — worktree teardown", () => {
     expect(existsSync(thread.worktreePath!)).toBe(false);
     expect(await h.repo.git.revParse("refs/heads/feature/keepme")).toBeDefined();
   });
+
+  it("refuses a turn with an error row when its attached worktree directory was deleted on disk, and detach still cleans up", async () => {
+    const h = await harness(cleanups);
+    const thread = await withWorktree(h, "Vanished");
+    const vanishedPath = thread.worktreePath!;
+    await rm(vanishedPath, { recursive: true, force: true });
+
+    const turnId = await requestTurn(h, thread.id, "hello");
+    const model = h.model();
+    expect(model.turns[turnId]).toMatchObject({ status: "error" });
+    expect(model.turns[turnId]?.error).toContain("Worktree directory is missing on disk");
+    expect(model.turns[turnId]?.error).toContain(vanishedPath);
+    expect(activitiesOf(model, thread.id).some((a) => a.kind === "error" && a.text.includes(vanishedPath))).toBe(true);
+    expect(h.control.opened).toHaveLength(0);
+
+    await h.app.engine.dispatch({ type: "worktree.detach", threadId: thread.id });
+    await h.settle();
+    expect(h.model().threads[thread.id]?.worktreePath).toBeUndefined();
+  });
 });

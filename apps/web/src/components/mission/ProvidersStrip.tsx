@@ -9,6 +9,7 @@ import { useUi } from "../../state/ui.ts";
 import { resolveLoginCommand, runOrCopy } from "../../lib/providerLogin.ts";
 import { Button } from "../ui/Button.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { ProviderLogo } from "../ui/ProviderLogo.tsx";
 import styles from "./MissionControl.module.css";
 import { plural } from "../../lib/format.ts";
 
@@ -94,6 +95,7 @@ export function ProvidersStrip() {
                       <span className={styles.chipDot} />
                     )}
                   </span>
+                  <ProviderLogo provider={instance.kind} size={14} />
                   <span>{name}</span>
                   <span className={styles.chipHint}>{text}</span>
                 </button>

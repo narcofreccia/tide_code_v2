@@ -9,6 +9,7 @@ import { Pill } from "../ui/Pill.tsx";
 import { Select, type SelectOption } from "../ui/Select.tsx";
 import { Popover } from "../ui/Popover.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { ProviderLogo } from "../ui/ProviderLogo.tsx";
 import providers from "./providers/Providers.module.css";
 import styles from "./ProviderCard.module.css";
 import { plural } from "../../lib/format.ts";
@@ -125,6 +126,7 @@ export function ProviderCard({
     <article className={styles.card} aria-label={name}>
       <header className={styles.head}>
         <h4 className={styles.name}>
+          <ProviderLogo provider={kind} size={16} />
           {name}
           {name === PROVIDER_LABELS[kind] ? null : <span className={providers.kind}>{PROVIDER_LABELS[kind]}</span>}
         </h4>

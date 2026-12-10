@@ -329,6 +329,31 @@ describe("ProviderReactor: interrupt and failure", () => {
     expect(activitiesOf(model, h.threadId)[0]).toMatchObject({ kind: "error", text: "boom" });
   });
 
+  it("emits an error activity when the driver settles with status error without already posting one", async () => {
+    const h = await harness();
+    h.control.script(emit({ type: "settled", status: "error", error: "binary failed to launch" }));
+    const requested = pick((await h.engine.dispatch({ type: "turn.request", threadId: h.threadId, text: "go" })).events, "turn.requested");
+    await h.reactor.drain();
+
+    const model = h.engine.getModel();
+    expect(model.turns[requested.turn.id]).toMatchObject({ status: "error", error: "binary failed to launch" });
+    expect(activitiesOf(model, h.threadId).filter((a) => a?.kind === "error")).toEqual([
+      expect.objectContaining({ turnId: requested.turn.id, kind: "error", text: "binary failed to launch" }),
+    ]);
+
+    // Does not duplicate when the driver already emitted an error activity for the turn
+    h.control.script(
+      emit({ type: "activity", activity: { kind: "error", text: "already reported" } }),
+      emit({ type: "settled", status: "error", error: "already reported" }),
+    );
+    const second = pick((await h.engine.dispatch({ type: "turn.request", threadId: h.threadId, text: "again" })).events, "turn.requested");
+    await h.reactor.drain();
+
+    const secondErrors = activitiesOf(h.engine.getModel(), h.threadId).filter((a) => a?.kind === "error" && a.turnId === second.turn.id);
+    expect(secondErrors).toHaveLength(1);
+    expect(secondErrors[0]).toMatchObject({ kind: "error", text: "already reported" });
+  });
+
   it("settles with an error when no driver is registered for the provider", async () => {
     const h = await harness();
     const created = pick((await h.engine.dispatch({ type: "thread.create", projectId: h.projectId, provider: "pi" })).events, "thread.created");
